@@ -31,13 +31,13 @@ rules:
   # PVs — read-only to check StorageClass
   - apiGroups: [""]
     resources: ["persistentvolumes"]
-    verbs: ["get", "list"]
+    verbs: ["get", "list", "watch"]
   # StorageClasses — check allowVolumeExpansion
   - apiGroups: ["storage.k8s.io"]
     resources: ["storageclasses"]
-    verbs: ["get", "list"]
+    verbs: ["get", "list", "watch"]
   # Events
-  - apiGroups: [""]
+  - apiGroups: ["events.k8s.io"]
     resources: ["events"]
     verbs: ["create", "patch"]
   # Leader election

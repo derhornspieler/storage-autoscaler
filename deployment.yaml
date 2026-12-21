@@ -19,8 +19,6 @@ spec:
         prometheus.io/port: "8080"
     spec:
       serviceAccountName: storage-autoscaler
-      nodeSelector:
-        workload-type: general
       tolerations:
         - key: node.kubernetes.io/not-ready
           operator: Exists
@@ -35,7 +33,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: manager
-          image: harbor.aegisgroup.ch/library/storage-autoscaler:v0.1.0
+          image: ghcr.io/derhornspieler/svc-aegisgroup-storage-autoscaler:latest
           args:
             - --leader-elect
             - --metrics-bind-address=:8080

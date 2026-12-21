@@ -1,0 +1,15 @@
+apiVersion: autoscaling.volume-autoscaler.io/v1alpha1
+kind: VolumeAutoscaler
+metadata:
+  name: postgres-ebs
+  namespace: database
+spec:
+  target:
+    pvcName: postgres-data-0
+  thresholdPercent: 70
+  maxSize: 500Gi
+  increasePercent: 50
+  increaseMinimum: 20Gi
+  pollInterval: 60s
+  cooldownPeriod: 6h
+  forecastSeconds: 3600

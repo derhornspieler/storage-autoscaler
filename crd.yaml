@@ -97,6 +97,12 @@ spec:
                 default: 60s
                 description: pollInterval is how often to check volume metrics.
                 type: string
+              forecastSeconds:
+                description: Optional forecast horizon in seconds; zero disables predictive scaling.
+                type: integer
+                format: int32
+                minimum: 0
+                maximum: 86400
               prometheusURL:
                 default: http://prometheus.monitoring.svc.cluster.local:9090
                 description: prometheusURL is the Prometheus endpoint to query for
