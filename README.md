@@ -4,6 +4,8 @@ A vendor-neutral Kubernetes controller for policy-driven and predictive growth o
 
 **Status:** early-stage independent open-source project; alpha API. Not a CNCF member project or certified integration.
 
+[Live CSI results and measurements](docs/live-csi-validation.md#cross-provider-results) · [Driver compatibility](docs/compatibility.md)
+
 ## Features
 
 - Capacity and inode utilization thresholds; optional time-series forecasting
@@ -26,6 +28,10 @@ kubectl get pods -n storage-autoscaler
 The default deployment references `ghcr.io/derhornspieler/storage-autoscaler:latest`. Verify the image is published and accessible before deployment; use an immutable tested digest for production.
 
 Create an expansion policy in the same namespace as an existing filesystem PVC. See [example policy](examples/volumeautoscaler.yaml); edit the target, capacity cap, and metrics endpoint before applying it. Only trusted cluster administrators should create policies: the operator can patch PVCs across namespaces and a policy's metrics endpoint controls outbound requests.
+
+## Metric freshness
+
+Use a Prometheus scrape interval well below 120 seconds. The controller filters older samples before aggregating usage, capacity, inode and forecast data. Missing current usage or capacity blocks expansion. The lab uses a 15-second interval. Review scrape and ingestion delays before upgrading. See [resilience checks](docs/resilience-validation.md).
 
 ## Portability
 
