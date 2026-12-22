@@ -11,12 +11,24 @@ context=$2; class=$3; prom=$4
 [[ "$prom" =~ ^(https?)://([a-z0-9]([a-z0-9-]*[a-z0-9])?)\.([a-z0-9]([a-z0-9-]*[a-z0-9])?)\.svc(\.cluster\.local)?(:([0-9]+))?/?$ ]] || die "Prometheus must be a cluster-local service URL"
 scheme=${BASH_REMATCH[1]}; promservice=${BASH_REMATCH[2]}; promns=${BASH_REMATCH[4]}; promport=${BASH_REMATCH[8]:-80}
 [[ "$scheme" != https || "${BASH_REMATCH[8]}" != "" ]] || promport=443
+recovery=${LIVE_RECOVERY:-0}
+[[ $recovery == 0 || $recovery == 1 ]] || die 'Invalid recovery mode'
+if [[ $recovery == 1 ]]; then
+  for img in "${BASELINE:-}" "${CANDIDATE:-}"; do
+    [[ $img =~ ^ghcr[.]io/derhornspieler/storage-autoscaler@sha256:[a-f0-9]{64}$ ]] || die 'Pin both operator images'
+  done
+  [[ $BASELINE != "$CANDIDATE" && ${INITIAL_GI:-2} == 2 ]] || die 'Expected distinct builds and 2Gi'
+  original_class=$class
+  source "$(dirname "$0")/live-recovery.sh"
+fi
 soak=${SOAK_SECONDS:-0}
 [[ $soak =~ ^(0|[1-9][0-9]{0,3})$ ]] && ((soak==0 || (soak>=60 && soak<=3600))) || die 'SOAK_SECONDS must be zero or 60..3600'
 initial=${INITIAL_GI:-2}; stages=${STAGES:-1}; cooldown=${COOLDOWN_SECONDS:-300}; resize_timeout=${RESIZE_TIMEOUT_SECONDS:-1200}
 for n in "$initial" "$stages" "$cooldown" "$resize_timeout"; do [[ "$n" =~ ^[1-9][0-9]*$ ]] || die "Numeric settings must be positive integers"; done
 (( initial >= 2 && initial <= 10 && stages <= 2 && cooldown >= 60 && cooldown <= 1800 && resize_timeout >= 120 && resize_timeout <= 1800 )) || die "Settings exceed disposable safety bounds"
 backend_ready_check=${BACKEND_READY_CHECK:-}
+backend_timeout=${BACKEND_CHECK_TIMEOUT_SECONDS:-60}
+[[ $backend_timeout =~ ^[1-9][0-9]{0,3}$ ]] && ((backend_timeout<=1800)) || die 'BACKEND_CHECK_TIMEOUT_SECONDS must be 1..1800'
 if ((stages>1)); then
   [[ -n "$backend_ready_check" && -x "$backend_ready_check" ]] || die 'STAGES=2 requires executable BACKEND_READY_CHECK (read-only, asserts previous backend modification complete)'
   command -v timeout >/dev/null || die 'timeout required for backend readiness check'
@@ -51,6 +63,9 @@ cleanup() {
       kn exec pg -- tail -n 20 /tmp/pgbench.log >&2 || true
     fi
     [[ -n "$pv" ]] || pv=$(kn get pvc data -o jsonpath='{.spec.volumeName}' 2>/dev/null || true)
+    if [[ $recovery == 1 && $class == "$ns-fault" ]]; then
+      k delete sc "$class" --ignore-not-found || rc=1
+    fi
     if ! k delete namespace "$ns" --wait=false; then
       echo "Cleanup failed: remove only disposable namespace $ns" >&2; exit 1
     fi
@@ -71,6 +86,7 @@ created=$(printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  generateName: st
 [[ "$created" == storage-autoscaler-pgbench-* ]] || die 'Unexpected namespace'
 ns=$created
 kn() { k -n "$ns" "$@"; }
+if [[ $recovery == 1 ]]; then prepare_recovery; fi
 kn create -f - <<YAML
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -165,6 +181,12 @@ kn exec pg -- env BENCH_SECONDS="$((5400+soak))" sh -c 'pgbench -T "$BENCH_SECON
 bench_ok() {
   kn exec pg -- sh -c 'kill -0 "$(cat /tmp/pgbench.pid)" && ! grep -E "aborted|ERROR:|FATAL:|PANIC:|failed [1-9]|failed transactions: [1-9]" /tmp/pgbench.log'
 }
+if [[ $recovery == 1 ]]; then
+  [[ $(k get pv "$pv" -o jsonpath='{.spec.csi.controllerExpandSecretRef.name}') == resize-gate ]] || die 'Missing CSI reference'
+  roll_under_load "$CANDIDATE" upgrade
+  roll_under_load "$BASELINE" rollback
+  roll_under_load "$CANDIDATE" redeployment
+fi
 baseline=""
 for ((i=0;i<90;i++)); do
   baseline=$(metric 2>/dev/null || true)
@@ -230,6 +252,7 @@ for ((stage=1;stage<=stages;stage++)); do
   done
   [[ -n "$crossing" ]] || die 'Did not observe a fresh >=75% Prometheus sample'
   echo "Stage $stage trigger metric=$crossing% expected request=${expected}Gi"
+  if [[ $recovery == 1 && $stage == 1 ]]; then fault_and_failover; fi
   deadline=$((SECONDS+resize_timeout)); after=0
   while ((SECONDS<deadline)); do
     req=$(request); cap=$(capacity); read -r after _ <<<"$(fs)"
@@ -246,13 +269,14 @@ for ((stage=1;stage<=stages;stage++)); do
   ((txafter>txbefore)) || die 'No benchmark transactions across resize'
   [[ $(sql 'SELECT (SELECT coalesce(sum(abalance::bigint),0) FROM pgbench_accounts)=(SELECT coalesce(sum(delta::bigint),0) FROM pgbench_history)') == t ]] || die 'pgbench balances/history inconsistent'
   echo "PASS stage $stage: PVC $req/$cap, filesystem $before->$after KiB, transactions $txbefore->$txafter, payload rows=$rows, original pod"
+  if [[ $recovery == 1 && $stage == 1 ]]; then echo "PASS CSI external-resizer recovery after failed Secret lookup, one expansion"; fi
   kn get volumeautoscaler load -o yaml
   if ((stage<stages)); then
     echo 'Next stage is opt-in; verify prior cloud modification is complete before further growth.'
     # Provider-specific modification windows cannot be proven through the CSI API.
     # Wait at least cooldown; abort boundedly if backend refuses subsequent resize.
     sleep "$cooldown"
-    timeout 60s "$backend_ready_check" "$handle" || die "Previous backend modification not confirmed complete; skipping second resize"
+    timeout -k 10s "${backend_timeout}s" "$backend_ready_check" "$handle" || die "Previous backend modification not confirmed complete; skipping second resize"
   fi
 done
 # Challenge the cap with continuing actual database growth and a fresh high sample.

@@ -57,7 +57,7 @@ This evidence applies to that tested image and the following environment. It doe
 | AWS storage cleanup | DescribeVolumes for the recorded test volume returned `InvalidVolume.NotFound` |
 | Smoke script | Exit status 0 (pass) |
 
-A nonfatal leader-election log warning was observed: creation of core/v1 Events was forbidden in the operator's own namespace. It did not prevent leader election or successful autoscaling in the run. The manifest correction adds a namespace-scoped Role and RoleBinding for core Event creation/patch/update in the operator namespace only, preserving the existing cluster-wide permissions without granting cluster-wide core Event writes. The tested digest above predates this manifest correction; a live RBAC retest is pending.
+A nonfatal leader-election log warning was observed: creation of core/v1 Events was forbidden in the operator's own namespace. It did not prevent leader election or successful autoscaling in the run. The manifest correction adds a namespace-scoped Role and RoleBinding for core Event creation/patch/update in the operator namespace only, preserving the existing cluster-wide permissions without granting cluster-wide core Event writes. The tested digest above predates this manifest correction; the [subsequent live tests](live-recovery.md) verified leader-election Events on EKS and AKS.
 
 This smoke run covered only positive expansion and the cap. See the [subsequent workload and resilience results](#cross-provider-results) for separate tests. The leader-election Event permission fix still needs explicit verification.
 
@@ -87,7 +87,7 @@ Acceptance criteria:
 - Continue SQL growth at the cap, observe utilization at or above the threshold, wait past the last resize cooldown plus additional polls, and verify pressure and exact cap still hold.
 - Reclaim the generated namespace and recorded PV; verify the exact cloud/other backend volume is gone independently. Logs contain ephemeral backend handles; redact handles, account IDs, endpoints and credentials before sharing evidence publicly.
 
-A second automatic expansion (`STAGES=2`) increases the maximum to `INITIAL_GI + 2` GiB. It is explicitly opt-in and requires `BACKEND_READY_CHECK`, an executable, locally reviewed read-only check that receives the test volume handle as its sole argument and returns zero only once the previous backend modification is complete and another is allowed. It runs with a 60-second timeout after the controller cooldown and before the next SQL fill. A failure aborts the test rather than forcing another resize. Driver rate limits and completion states cannot be inferred solely from PVC/filesystem size. Do not perform repeated expansions where backend limits make them unsafe.
+A second automatic expansion (`STAGES=2`) increases the maximum to `INITIAL_GI + 2` GiB. It is explicitly opt-in and requires `BACKEND_READY_CHECK`, an executable, locally reviewed read-only check that receives the test volume handle as its sole argument and returns zero only once the previous backend modification is complete and another is allowed. It runs with a default 60-second timeout (`BACKEND_CHECK_TIMEOUT_SECONDS`, 1–1800 seconds) after the controller cooldown and before the next SQL fill. A failure aborts the test rather than forcing another resize. Driver rate limits and completion states cannot be inferred solely from PVC/filesystem size. Do not perform repeated expansions where backend limits make them unsafe.
 
 Independent pre-cap cooldown enforcement, non-expandable StorageClass rejection, metrics outages/staleness, parallel claims and controller restart recovery must be evaluated as separate bounded cases; this harness does not claim to certify those paths. For a standalone cooldown probe, use a fresh disposable claim with a cap above the first expansion, a sufficiently long cooldown, and sustained utilization above 75% after that first resize; observe a stable request and unchanged scale-event count across at least two polls before cooldown expiry, then remove the test policy without causing an unapproved second backend modification.
 
@@ -130,9 +130,9 @@ This record contains only sanitized test measurements, public code references an
 
 ### Recovery and upgrade coverage
 
-The [controller tests](https://github.com/derhornspieler/storage-autoscaler/actions/runs/51122652549) and [isolated Kubernetes checks](https://github.com/derhornspieler/storage-autoscaler/actions/runs/51122652657) passed on [dbde0bd](https://github.com/derhornspieler/storage-autoscaler/tree/dbde0bde3041d2e55e38130ff08871985554f38a). The cloud runs used earlier builds. Each row identifies what still needs verification on EKS and AKS.
+The [controller tests](https://github.com/derhornspieler/storage-autoscaler/actions/runs/51122652549) and [isolated Kubernetes checks](https://github.com/derhornspieler/storage-autoscaler/actions/runs/51122652657) passed on [dbde0bd](https://github.com/derhornspieler/storage-autoscaler/tree/dbde0bde3041d2e55e38130ff08871985554f38a). The initial cloud runs used earlier builds. [Live recovery results](live-recovery.md#live-recovery-results-on-2026-12-22) cover the three scenarios below on both providers.
 
-| Scenario | Verified evidence | Remaining live check on each provider |
+| Scenario | Verified evidence | Live acceptance criteria |
 | --- | --- | --- |
 | CSI failure and recovery | The simulated PVC reported `ControllerResizeFailed`. The controller held the request at 2 GiB until the error cleared, then requested 3 GiB exactly once. | In an isolated test, induce a reversible failure limited to one disposable claim. Record CSI events, requested and actual capacity and eligible retries. Verify convergence after recovery with no excess growth. |
 | Leader failover during expansion | Both cloud runs restarted the controller during a pending resize. In kind, a second replica took over the Lease and recorded a leader election Event. | With two replicas and a pending resize, remove the elected operator pod. Verify a new holder, one scale event, filesystem growth and continued writes. |
@@ -174,7 +174,7 @@ The original pod had zero restarts. Exactly two scale events were recorded. Usag
 
 **Partial result.** The [workload harness](https://github.com/derhornspieler/storage-autoscaler/blob/dbde0bde3041d2e55e38130ff08871985554f38a/tests/e2e/csi-pgbench.sh) recorded a 3.626% baseline and a 78.281% trigger against a 75% threshold. The mounted filesystem showed 78% utilization. The original pod stayed up as the PVC grew from 2 to 3 GiB and the filesystem from 1,992,552 to 3,024,680 KiB. History rows increased from 1,843 to 7,072 with 268,289 payload rows at verification.
 
-The PostgreSQL harness and combined suite both exited 1. The retained summary contains no second-stage pass or error detail. The cause is undetermined. The CSV records only the confirmed first stage. The earlier single-stage cap result and the separate resilience run (exit 0) remain valid. The AKS cluster and node resource groups were absent at cleanup verification.
+The PostgreSQL harness and combined suite both exited 1. The retained summary contains no second-stage pass or error detail. The cause is undetermined. The CSV records only the confirmed first stage. The earlier single-stage cap result and the separate resilience run (exit 0) remain valid. The AKS cluster and node resource groups were absent at cleanup verification. See the [later two-stage run](live-recovery.md) for separate evidence.
 
 ### EKS resilience · 2026-12-22
 
