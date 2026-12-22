@@ -3,13 +3,14 @@
 # Real database-growth test; only use an explicitly approved disposable CSI lab.
 set -Eeuo pipefail
 die() { echo "ERROR: $*" >&2; exit 1; }
-[[ ${1:-} == --run-disposable-test && $# == 4 ]] ||
-  die "Usage: $0 --run-disposable-test KUBE_CONTEXT STORAGE_CLASS PROMETHEUS_URL"
+[[ ( ${1:-} == --run-disposable-test || ${1:-} == --validate-config ) && $# == 4 ]] ||
+  die "Usage: $0 {--run-disposable-test|--validate-config} KUBE_CONTEXT STORAGE_CLASS PROMETHEUS_URL"
+mode=$1
 context=$2; class=$3; prom=$4
 [[ -n "$context" && "$class" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] || die "Invalid context or StorageClass"
 [[ "$prom" =~ ^(https?)://([a-z0-9]([a-z0-9-]*[a-z0-9])?)\.([a-z0-9]([a-z0-9-]*[a-z0-9])?)\.svc(\.cluster\.local)?(:([0-9]+))?/?$ ]] || die "Prometheus must be a cluster-local service URL"
-scheme=${BASH_REMATCH[1]}; promservice=${BASH_REMATCH[2]}; promns=${BASH_REMATCH[4]}; promport=${BASH_REMATCH[7]:-80}
-[[ "$scheme" != https || "${BASH_REMATCH[7]}" != "" ]] || promport=443
+scheme=${BASH_REMATCH[1]}; promservice=${BASH_REMATCH[2]}; promns=${BASH_REMATCH[4]}; promport=${BASH_REMATCH[8]:-80}
+[[ "$scheme" != https || "${BASH_REMATCH[8]}" != "" ]] || promport=443
 initial=${INITIAL_GI:-2}; stages=${STAGES:-1}; cooldown=${COOLDOWN_SECONDS:-300}; resize_timeout=${RESIZE_TIMEOUT_SECONDS:-1200}
 for n in "$initial" "$stages" "$cooldown" "$resize_timeout"; do [[ "$n" =~ ^[1-9][0-9]*$ ]] || die "Numeric settings must be positive integers"; done
 (( initial >= 2 && initial <= 10 && stages <= 2 && cooldown >= 60 && cooldown <= 1800 && resize_timeout >= 120 && resize_timeout <= 1800 )) || die "Settings exceed disposable safety bounds"
@@ -20,6 +21,11 @@ if ((stages>1)); then
 fi
 max=$((initial+stages)); image=${POSTGRES_IMAGE:-postgres:17-bookworm}
 [[ "$image" =~ ^[a-zA-Z0-9._/:@-]+$ ]] || die "Invalid PostgreSQL image"
+if [[ "$mode" == --validate-config ]]; then
+  printf 'Prometheus service proxy: /api/v1/namespaces/%s/services/%s:%s:%s/proxy/api/v1/query\n' "$promns" "$scheme" "$promservice" "$promport"
+  printf 'Initial=%sGi Stages=%s Cap=%sGi Threshold=75%% Cooldown=%ss\n' "$initial" "$stages" "$max" "$cooldown"
+  exit 0
+fi
 for cmd in kubectl python3; do command -v "$cmd" >/dev/null || die "$cmd required"; done
 k() { kubectl --context "$context" --request-timeout=30s "$@"; }
 [[ $(k get storageclass "$class" -o jsonpath='{.allowVolumeExpansion}') == true ]] || die "Expansion disabled"
