@@ -3,3 +3,4 @@ date,platform,driver,stage,threshold_pct,baseline_pct,trigger_pct,pvc_before_gib
 2026-12-22,AKS,disk.csi.azure.com,1,75,3.622,78.535,2,3,1992552,3024680,1043,5887,266241,0,pass,initial
 2026-12-22,EKS,ebs.csi.aws.com,1,75,3.596,78.512,2,3,1992552,3024680,1132,4066,266241,0,pass,rerun
 2026-12-22,EKS,ebs.csi.aws.com,2,75,,78.284,3,4,3024680,4054752,6264,8511,415745,0,pass,rerun
+2026-12-22,AKS,disk.csi.azure.com,1,75,3.626,78.281,2,3,1992552,3024680,1843,7072,268289,0,pass,rerun

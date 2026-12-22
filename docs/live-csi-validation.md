@@ -170,6 +170,12 @@ The two-stage pgbench retry exited 0. It retained a 120-second controller cooldo
 
 The original pod had zero restarts. Exactly two scale events were recorded. Usage was 75.841% before and after the final cooldown and the 4 GiB cap held. The namespace and PV were removed. CloudFormation reported DELETE_COMPLETE for the disposable stack.
 
+### AKS consecutive growth retry · 2026-12-22
+
+**Partial result.** The [workload harness](https://github.com/derhornspieler/storage-autoscaler/blob/dbde0bde3041d2e55e38130ff08871985554f38a/tests/e2e/csi-pgbench.sh) recorded a 3.626% baseline and a 78.281% trigger against a 75% threshold. The mounted filesystem showed 78% utilization. The original pod stayed up as the PVC grew from 2 to 3 GiB and the filesystem from 1,992,552 to 3,024,680 KiB. History rows increased from 1,843 to 7,072 with 268,289 payload rows at verification.
+
+The PostgreSQL harness and combined suite both exited 1. The retained summary contains no second-stage pass or error detail. The cause is undetermined. The CSV records only the confirmed first stage. The earlier single-stage cap result and the separate resilience run (exit 0) remain valid. The AKS cluster and node resource groups were absent at cleanup verification.
+
 ### EKS resilience · 2026-12-22
 
 The live resilience harness exited 0. These results apply to the EKS run only. The separate AKS rerun is recorded below.

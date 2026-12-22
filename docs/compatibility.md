@@ -7,7 +7,7 @@ Unit tests use simulated drivers. [Live results](live-csi-validation.md#cross-pr
 | CSI driver family | Live evidence |
 | --- | --- |
 | AWS EBS CSI (`ebs.csi.aws.com`) | PostgreSQL 2 → 3 → 4 GiB, cap and resilience passed. Earlier online-expansion smoke passed (encrypted gp3; EKS v1.37.1, EBS CSI v1.70.0-eksbuild.1). [Detailed test record](live-csi-validation.md#live-ebs-smoke-test--2026-12-22) |
-| Azure Disk CSI (`disk.csi.azure.com`) | PostgreSQL stage one and cap passed. The independent resilience rerun passed all eight functional checks. [Test record](live-csi-validation.md#live-azure-disk-postgresql-workload--2026-12-22) |
+| Azure Disk CSI (`disk.csi.azure.com`) | The single-stage PostgreSQL run and cap passed. The two-stage retry exited 1 after a verified first expansion. The independent resilience rerun passed all eight functional checks. [Test record](live-csi-validation.md#live-azure-disk-postgresql-workload--2026-12-22) |
 | Google Persistent Disk CSI | Pending |
 | vSphere CSI | Pending |
 | Longhorn | Pending |
