@@ -4,6 +4,8 @@ A vendor-neutral Kubernetes controller for policy-driven and predictive growth o
 
 **Status:** early-stage independent open-source project; alpha API. Not a CNCF member project or certified integration.
 
+[Live CSI results and measurements](docs/live-csi-validation.md#cross-provider-results) · [Driver compatibility](docs/compatibility.md)
+
 ## Features
 
 - Capacity and inode utilization thresholds; optional time-series forecasting

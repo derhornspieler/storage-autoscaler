@@ -59,7 +59,7 @@ This evidence applies to that tested image and the following environment. It doe
 
 A nonfatal leader-election log warning was observed: creation of core/v1 Events was forbidden in the operator's own namespace. It did not prevent leader election or successful autoscaling in the run. The manifest correction adds a namespace-scoped Role and RoleBinding for core Event creation/patch/update in the operator namespace only, preserving the existing cluster-wide permissions without granting cluster-wide core Event writes. The tested digest above predates this manifest correction; a live RBAC retest is pending.
 
-Additional validation remains pending: non-expandable StorageClass rejection, cooldown while below the maximum cap, additional CSI drivers beyond the Azure Disk run documented below, other Kubernetes versions, and an EBS live retest with the updated RBAC. This positive smoke pass is not the complete acceptance suite, a production-readiness guarantee, or a CNCF certification.
+This smoke run covered only positive expansion and the cap. See the [subsequent workload and resilience results](#cross-provider-results) for separate tests. The leader-election Event permission fix still needs explicit verification.
 
 ## PostgreSQL workload validation (opt-in)
 
@@ -121,6 +121,97 @@ In an isolated, temporary Azure Kubernetes Service cluster, a real PostgreSQL wo
 
 The harness revision above predates subsequent changes to the harness and CI guards. This evidence does not certify a later script revision, other images or versions, additional failure-mode and multi-stage cases, or every storage driver. The maximum-size check is distinct from a standalone cooldown check with growth headroom.
 
-An EKS PostgreSQL workload run was also attempted, but a successful full workload expansion could not be verified. The positive EBS 1Gi → 2Gi smoke run remains valid for its tested image and environment; repeat the full workload harness on EKS before recording a workload pass there.
+An earlier EKS workload attempt was inconclusive. The separate EKS run below verified the first expansion.
 
 This record contains only sanitized test measurements, public code references and public image digests. It is implementation evidence, not certification or a comprehensive production-readiness guarantee.
+
+
+## Cross-provider results
+
+### Recovery and upgrade coverage
+
+The [controller tests](https://github.com/derhornspieler/storage-autoscaler/actions/runs/51122652549) and [isolated Kubernetes checks](https://github.com/derhornspieler/storage-autoscaler/actions/runs/51122652657) passed on [dbde0bd](https://github.com/derhornspieler/storage-autoscaler/tree/dbde0bde3041d2e55e38130ff08871985554f38a). The cloud runs used earlier builds. Each row identifies what still needs verification on EKS and AKS.
+
+| Scenario | Verified evidence | Remaining live check on each provider |
+| --- | --- | --- |
+| CSI failure and recovery | The simulated PVC reported `ControllerResizeFailed`. The controller held the request at 2 GiB until the error cleared, then requested 3 GiB exactly once. | In an isolated test, induce a reversible failure limited to one disposable claim. Record CSI events, requested and actual capacity and eligible retries. Verify convergence after recovery with no excess growth. |
+| Leader failover during expansion | Both cloud runs restarted the controller during a pending resize. In kind, a second replica took over the Lease and recorded a leader election Event. | With two replicas and a pending resize, remove the elected operator pod. Verify a new holder, one scale event, filesystem growth and continued writes. |
+| Upgrade and rollback under load | In kind, two replicas rolled forward to the candidate and back to the baseline with readiness and leadership checks. | During PostgreSQL writes, record both image digests, transaction progress, pod identity, checksums and capacity before and after each rollout. Verify no duplicate expansion. |
+
+Additional CI checks covered service account permissions, missing and malformed metrics, a 120-second freshness boundary in Prometheus, and startup with preloaded images after removing the kind node's default routes. Full offline installation and disconnected CSI expansion remain unverified.
+
+**Soak excluded.** The extended PostgreSQL soak is optional and excluded from this acceptance record. No sustained-duration pass is claimed. The workload measurements below cover the observed resize windows.
+
+### PostgreSQL under load · 2026-12-22
+
+[Download the stage measurements as CSV](validation/2026-12-22-pgbench.csv). Each row represents one observed expansion in a disposable lab. The controller evaluated Prometheus filesystem usage against a 75% threshold while PostgreSQL accepted writes. Both original database pods stayed up with zero container restarts.
+
+| Observation | EKS / EBS CSI | AKS / Azure Disk CSI |
+| --- | ---: | ---: |
+| Baseline → trigger | 0.001% → 78.251% | 3.622% → 78.535% |
+| PVC request and reported capacity | 2 → 3 GiB | 2 → 3 GiB |
+| Mounted filesystem (KiB) | 1,992,552 → 3,024,680 | 1,992,552 → 3,024,680 |
+| pgbench history rows before → after | 757 → 3,977 | 1,043 → 5,887 |
+| Payload rows at stage check | 268,289 | 266,241 |
+| Independent backend observation | Same attached EBS volume grew from 2 to 3 GiB | Disk size not captured |
+
+History counts are cumulative samples of `pgbench_history`. Their increase shows transaction progress across each resize. The sampling windows differed, so these counts cannot rank providers by throughput or establish a latency or availability guarantee.
+
+**Scope.** EKS passed stage one. After the 120-second cooldown the first EBS modification was still optimizing, so the harness skipped the second expansion. A separate retry completed both stages as described below. The [AKS record](#live-azure-disk-postgresql-workload--2026-12-22) covers one stage and a 3 GiB cap. The extended AKS run lost its ephemeral logs. Azure activity records confirmed deletion of four disks and both lab groups were absent. Cleanup alone cannot establish the test outcomes.
+
+### EKS consecutive growth retry · 2026-12-22
+
+The two-stage pgbench retry exited 0. It retained a 120-second controller cooldown and extended the harness backend check timeout from 60 to 1,250 seconds. The check confirmed the 3 GiB EBS modification had completed before allowing more writes. The initial usage was 3.596%. The CSV leaves the second baseline blank because it was not sampled separately.
+
+| Growth | Trigger | Filesystem (KiB) | History rows | Payload rows |
+| --- | ---: | ---: | ---: | ---: |
+| 2 → 3 GiB | 78.512% | 1,992,552 → 3,024,680 | 1,132 → 4,066 | 266,241 |
+| 3 → 4 GiB | 78.284% | 3,024,680 → 4,054,752 | 6,264 → 8,511 | 415,745 |
+
+The original pod had zero restarts. Exactly two scale events were recorded. Usage was 75.841% before and after the final cooldown and the 4 GiB cap held. The namespace and PV were removed. CloudFormation reported DELETE_COMPLETE for the disposable stack.
+
+### AKS consecutive growth retry · 2026-12-22
+
+**Partial result.** The [workload harness](https://github.com/derhornspieler/storage-autoscaler/blob/dbde0bde3041d2e55e38130ff08871985554f38a/tests/e2e/csi-pgbench.sh) recorded a 3.626% baseline and a 78.281% trigger against a 75% threshold. The mounted filesystem showed 78% utilization. The original pod stayed up as the PVC grew from 2 to 3 GiB and the filesystem from 1,992,552 to 3,024,680 KiB. History rows increased from 1,843 to 7,072 with 268,289 payload rows at verification.
+
+The PostgreSQL harness and combined suite both exited 1. The retained summary contains no second-stage pass or error detail. The cause is undetermined. The CSV records only the confirmed first stage. The earlier single-stage cap result and the separate resilience run (exit 0) remain valid. The AKS cluster and node resource groups were absent at cleanup verification.
+
+### EKS resilience · 2026-12-22
+
+The live resilience harness exited 0. These results apply to the EKS run only. The separate AKS rerun is recorded below.
+
+| Scenario | Observed result |
+| --- | --- |
+| Metrics outage and recovery | No resize during the outage. Scaling resumed after recovery. |
+| Concurrent policies in two namespaces | Two eligible claims grew from 1 to 2 GiB each. Each mounted filesystem grew from 996,780 to 2,028,392 KiB. |
+| Inode pressure | 2.002% inode usage triggered growth with only 0.005% byte usage. |
+| Controller restart during pending resize | Both claims converged without a duplicate expansion. |
+| Cooldown and maximum size | Cooldown held with room to grow. The separate 2 GiB cap held under pressure. |
+| Non-expandable StorageClass | The control claim stayed at 1 GiB. |
+| Workload integrity | Original workload pods, zero restarts and matching sentinel checksums. |
+
+### AKS resilience · 2026-12-22
+
+The independent rerun exited 0 after removing the test namespaces and PVs. It used Azure Disk CSI (`disk.csi.azure.com`), the `managed-csi` class, [resilience harness 0cfc640](https://github.com/derhornspieler/storage-autoscaler/blob/0cfc640a0308e63dfb8b7ed48fd5c749094aace5/tests/e2e/csi-resilience.sh) and operator digest `sha256:5495da37efb10fc00c5b6b839dfbbe9d17978873f50cb9bdeb62238b3b66c23f`.
+
+| Scenario | Observed result |
+| --- | --- |
+| Metrics outage | At 13.178% byte usage the controller reported PollError and left claims unchanged. |
+| Recovery and namespace isolation | Two independent policies each expanded only their selected 1 GiB claim to 2 GiB. Both filesystems grew from 996,780 to 2,028,392 KiB. |
+| Inode pressure | 2.002% inode usage crossed the 1% trigger with 0.031% byte usage below the 99% byte threshold. |
+| Pending resize and restart | A resize was pending when the operator restart was submitted. Both claims converged with one scale event each. |
+| Cooldown | Pressure held at 6.476% above the 5% threshold while there was headroom to 3 GiB. No second patch occurred. |
+| Cap | A 2 GiB maximum held at 6.476% after reducing the cooldown to one second. |
+| Non-expandable class | At 13.178% usage the control claim stayed at 1 GiB. Azure independently reported three attached disks of 2, 2 and 1 GiB in Succeeded state. |
+| Integrity | All original workload pods remained in place with zero restarts and matching sentinel checksums. |
+
+These are sanitized observations from the test runs. The EKS workload and resilience summary lacks independently verified revision and image metadata. Do not infer those versions from the earlier smoke test. See [the PostgreSQL harness](../tests/e2e/csi-pgbench.sh) and [the resilience harness in PR #24](https://github.com/derhornspieler/storage-autoscaler/blob/0cfc640a0308e63dfb8b7ed48fd5c749094aace5/tests/e2e/csi-resilience.sh) for the procedures.
+
+### Recording subsequent runs
+
+1. Record UTC date, Kubernetes and CSI versions, StorageClass expansion and reclaim settings, image digests, exact harness commit, policy thresholds, cooldown and cap.
+2. Before starting a run, choose private storage that survives shell termination and lab deletion. Capture stdout, stderr and the harness exit code there. Keep raw logs private because they can contain cloud identifiers.
+3. Publish one sanitized CSV row per observed stage using the header above. Report failures, skips and missing observations separately with reasons. Preserve earlier attempts. Verify the volume identity and size independently where possible.
+4. Check workload identity, restarts, data integrity and backend deletion. Review the sanitized record before committing. Exclude accounts, volume handles, endpoints, credentials and tenant identifiers.
+
+These lab results support the project description and portability discussion in a [CNCF Sandbox application](https://github.com/cncf/sandbox/blob/main/.github/ISSUE_TEMPLATE/application.yml). They do not establish external adoption, CNCF acceptance or certification.
