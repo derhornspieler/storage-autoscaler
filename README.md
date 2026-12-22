@@ -48,6 +48,7 @@ docker build -t storage-autoscaler:dev .
 - [Security policy](SECURITY.md)
 - [Roadmap](ROADMAP.md)
 - [Architecture](docs/architecture.md)
+- [Alpha release and operator lifecycle](docs/release-lifecycle.md)
 
 ## License
 
