@@ -26,7 +26,12 @@ docker tag "$baseline" "$name:baseline"
 docker build -t "$name:candidate" .
 [[ $(docker image inspect -f '{{.Id}}' "$name:baseline") != $(docker image inspect -f '{{.Id}}' "$name:candidate") ]]
 kind create cluster --name "$name" --wait 150s
-kind load docker-image "$name:baseline" "$name:candidate" --name "$name"
+# Import just the native platform. The index also references unpulled architectures.
+platform=$(docker version --format "{{.Server.Os}}/{{.Server.Arch}}")
+for tag in baseline candidate; do
+  docker image save --platform "$platform" "$name:$tag" | docker exec -i "$name-control-plane" ctr -n k8s.io images import --platform "$platform" -
+  docker exec "$name-control-plane" crictl inspecti "$name:$tag" >/dev/null
+done
 k() { kubectl --context "kind-$name" --request-timeout=90s "$@"; }
 ns=storage-autoscaler
 op() { k -n "$ns" "$@"; }
