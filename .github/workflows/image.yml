@@ -18,6 +18,15 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      - name: Validate CSI smoke-test script and opt-in guard
+        run: |
+          bash -n tests/e2e/csi-smoke.sh
+          if msg=$(bash tests/e2e/csi-smoke.sh 2>&1); then exit 1; fi
+          printf '%s\n' "$msg" | grep -F 'Usage:'
+          for url in http://prom.example.com http://prom.monitoring.svc.example.com http://prom.monitoring.svc/path; do
+            if msg=$(bash tests/e2e/csi-smoke.sh --run-disposable-test test-context test-class "$url" 2>&1); then exit 1; fi
+            printf '%s\n' "$msg" | grep -F 'Use a cluster-local Prometheus'
+          done
       - run: go mod verify
       - run: go vet ./...
       - run: go test ./...
