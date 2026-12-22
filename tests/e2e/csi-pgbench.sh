@@ -192,11 +192,13 @@ sleep 65
 [[ $(events) == 0 || -z $(events) ]] || die 'Scale event before threshold'
 rows=1
 fill() {
-  local starting_request batch_rows
+  local starting_request batch_rows fill_deadline
+  fill_deadline=$((SECONDS+900))
   starting_request=$(request)
   # Actual PostgreSQL tuples/TOAST; no artificial sparse files. Batches are 8-32MiB
   # plus TOAST/WAL overhead; checkpoint bounds extra WAL. Stop at 78%, abort at 90%.
   for ((batch=0;batch<2400;batch++)); do
+    ((SECONDS<fill_deadline)) || die "Fill deadline exceeded"
     if [[ $(request) != "$starting_request" ]]; then echo "Autoscaler already requested growth; stop SQL fill"; return; fi
     read -r total used <<<"$(fs)"
     [[ "$total" =~ ^[0-9]+$ && "$used" =~ ^[0-9]+$ && "$total" -gt 0 ]] || die 'Invalid filesystem reading'
