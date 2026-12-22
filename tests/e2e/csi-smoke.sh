@@ -10,8 +10,7 @@ context=$2
 class=$3
 prom=$4
 [[ -n "$context" && "$class" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] || die "Invalid context or StorageClass"
-[[ "$prom" =~ ^https?://[a-zA-Z0-9.-]+(:[0-9]+)?/?$ ]] || die "Use a cluster-local Prometheus service URL without credentials or a path"
-[[ "$prom" == *.svc* ]] || die "Expected a cluster-local .svc endpoint"
+[[ "$prom" =~ ^https?://[a-z0-9]([a-z0-9-]*[a-z0-9])?\.[a-z0-9]([a-z0-9-]*[a-z0-9])?\.svc(\.cluster\.local)?(:[0-9]+)?/?$ ]] || die "Use a cluster-local Prometheus service.namespace.svc URL without credentials or a path"
 command -v kubectl >/dev/null || die "kubectl required"
 k() { kubectl --context "$context" --request-timeout=30s "$@"; }
 [[ $(k get storageclass "$class" -o jsonpath='{.allowVolumeExpansion}') == true ]] || die "Expansion disabled"
@@ -63,8 +62,9 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-ns=$(printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  generateName: storage-autoscaler-smoke-\n' | k create -f - -o jsonpath='{.metadata.name}')
-[[ "$ns" == storage-autoscaler-smoke-* ]] || die "Unexpected namespace name"
+created_ns=$(printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  generateName: storage-autoscaler-smoke-\n' | k create -f - -o jsonpath='{.metadata.name}')
+[[ "$created_ns" == storage-autoscaler-smoke-* ]] || die "Unexpected namespace name; inspect test namespace creation manually"
+ns=$created_ns
 kn() { k -n "$ns" "$@"; }
 
 # A 1Gi -> 2Gi test is intentionally bounded. The caller must approve
@@ -77,7 +77,7 @@ kind: PersistentVolumeClaim
 metadata:
   name: data
 spec:
-  storageClassName: $class
+  storageClassName: "$class"
   volumeMode: Filesystem
   accessModes: [ReadWriteOnce]
   resources:
@@ -133,7 +133,7 @@ pv=$(kn get pvc data -o jsonpath='{.spec.volumeName}')
 [[ $(k get pv "$pv" -o jsonpath='{.spec.csi.driver}') == "$driver" ]] || die "Unexpected CSI driver"
 [[ $(k get pv "$pv" -o jsonpath='{.spec.persistentVolumeReclaimPolicy}') == Delete ]] || die "PV is not configured for reclamation"
 uid=$(kn get pod writer -o jsonpath='{.metadata.uid}')
-fs_size() { kn exec writer -- df -k /data | awk 'END {print $2}'; }
+fs_size() { kn exec writer -- df -Pk /data | awk 'END {print $2}'; }
 before=$(fs_size)
 [[ "$before" =~ ^[0-9]+$ && "$before" -gt 0 ]] || die "Cannot read filesystem capacity"
 kn exec writer -- dd if=/dev/zero of=/data/test.bin bs=1M count=128
