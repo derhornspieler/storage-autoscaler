@@ -27,6 +27,21 @@ jobs:
             if msg=$(bash tests/e2e/csi-smoke.sh --run-disposable-test test-context test-class "$url" 2>&1); then exit 1; fi
             printf '%s\n' "$msg" | grep -F 'Use a cluster-local Prometheus'
           done
+      - name: Validate PostgreSQL CSI workload harness guards (no live cluster)
+        run: |
+          bash -n tests/e2e/csi-pgbench.sh
+          bash tests/e2e/csi-pgbench.sh --validate-config test-context test-class http://prom.monitoring.svc:9090 | grep -F '/api/v1/namespaces/monitoring/services/http:prom:9090/proxy/api/v1/query'
+          bash tests/e2e/csi-pgbench.sh --validate-config test-context test-class https://prom.monitoring.svc.cluster.local | grep -F '/api/v1/namespaces/monitoring/services/https:prom:443/proxy/api/v1/query'
+          if msg=$(bash tests/e2e/csi-pgbench.sh 2>&1); then exit 1; fi
+          printf '%s\n' "$msg" | grep -F 'Usage:'
+          for url in http://prom.example.com http://prom.monitoring.svc.example.com http://prom.monitoring.svc/path; do
+            if msg=$(bash tests/e2e/csi-pgbench.sh --run-disposable-test test-context test-class "$url" 2>&1); then exit 1; fi
+            printf '%s\n' "$msg" | grep -F 'Prometheus must be a cluster-local service URL'
+          done
+          if msg=$(STAGES=2 bash tests/e2e/csi-pgbench.sh --run-disposable-test test-context test-class http://prom.monitoring.svc:9090 2>&1); then exit 1; fi
+          printf '%s\n' "$msg" | grep -F 'STAGES=2 requires executable BACKEND_READY_CHECK'
+          if msg=$(INITIAL_GI=100 bash tests/e2e/csi-pgbench.sh --run-disposable-test test-context test-class http://prom.monitoring.svc:9090 2>&1); then exit 1; fi
+          printf '%s\n' "$msg" | grep -F 'Settings exceed disposable safety bounds'
       - run: go mod verify
       - run: go vet ./...
       - run: go test ./...

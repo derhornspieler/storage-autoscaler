@@ -25,3 +25,24 @@ jobs:
           bash "$script" --validate-config context class http://prom.monitoring.svc:9090 | grep -F '/services/http:prom:9090/'
           bash "$script" --validate-config context class https://prom.monitoring.svc | grep -F '/services/https:prom:443/'
           bash "$script" --validate-config context class https://prom.monitoring.svc.cluster.local:8443 | grep -F '/services/https:prom:8443/'
+      - name: Check lifecycle script and soak bounds
+        run: |
+          bash -n tests/e2e/isolated-lifecycle.sh
+          if bash tests/e2e/isolated-lifecycle.sh; then exit 1; fi
+          bash -n tests/e2e/csi-pgbench.sh
+          SOAK_SECONDS=1800 bash tests/e2e/csi-pgbench.sh --validate-config ctx class http://prom.monitoring.svc
+          if SOAK_SECONDS=3601 bash tests/e2e/csi-pgbench.sh --validate-config ctx class http://prom.monitoring.svc; then exit 1; fi
+  lifecycle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Install pinned kind
+        run: |
+          go install sigs.k8s.io/kind@v0.30.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Run on a disposable local cluster
+        run: bash tests/e2e/isolated-lifecycle.sh --run-local-kind
