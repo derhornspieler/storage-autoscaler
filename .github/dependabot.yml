@@ -4,10 +4,28 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    groups:
+      kubernetes:
+        patterns:
+          - "k8s.io/*"
+          - "sigs.k8s.io/controller-runtime"
+      go-networking:
+        patterns:
+          - "golang.org/x/*"
+      test-frameworks:
+        patterns:
+          - "github.com/onsi/*"
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    groups:
+      workflow-actions:
+        patterns:
+          - "actions/*"
+      container-actions:
+        patterns:
+          - "docker/*"
   - package-ecosystem: docker
     directory: /
     schedule:
