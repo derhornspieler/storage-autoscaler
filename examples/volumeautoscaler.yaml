@@ -1,14 +1,14 @@
 apiVersion: autoscaling.volume-autoscaler.io/v1alpha1
 kind: VolumeAutoscaler
 metadata:
-  name: grafana
-  namespace: monitoring
+  name: data-volume
+  namespace: default
 spec:
   target:
-    pvcName: grafana-data
-  thresholdPercent: 80
-  maxSize: 50Gi
+    pvcName: data
+  thresholdPercent: 75
+  maxSize: 100Gi
   increasePercent: 25
   increaseMinimum: 5Gi
-  pollInterval: 120s
-  cooldownPeriod: 10m
+  pollInterval: 60s
+  cooldownPeriod: 30m

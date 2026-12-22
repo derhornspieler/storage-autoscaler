@@ -1,4 +1,4 @@
-module github.com/derhornspieler/svc-aegisgroup-storage-autoscaler
+module github.com/derhornspieler/storage-autoscaler
 
 go 1.25.7
 

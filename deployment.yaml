@@ -33,7 +33,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: manager
-          image: ghcr.io/derhornspieler/svc-aegisgroup-storage-autoscaler:latest
+          image: ghcr.io/derhornspieler/storage-autoscaler:latest
           args:
             - --leader-elect
             - --metrics-bind-address=:8080

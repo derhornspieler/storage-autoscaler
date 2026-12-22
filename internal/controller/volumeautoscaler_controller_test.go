@@ -10,7 +10,7 @@ import (
  metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
  "k8s.io/apimachinery/pkg/runtime"
  "sigs.k8s.io/controller-runtime/pkg/client/fake"
- api "github.com/derhornspieler/svc-aegisgroup-storage-autoscaler/api/v1alpha1"
+ api "github.com/derhornspieler/storage-autoscaler/api/v1alpha1"
 )
 
 func TestSafetyChecksAcrossDrivers(t *testing.T) {

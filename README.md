@@ -1,30 +1,54 @@
-# CSI-agnostic Storage Autoscaler
+# Storage Autoscaler
 
-A Kubernetes controller that monitors filesystem-backed PVCs with Prometheus and requests capacity increases through the Kubernetes API. No AWS SDK, cloud credentials, direct storage API calls, pod deletion, or PVC status mutation. CSI owns the actual resize and filesystem expansion.
+A vendor-neutral Kubernetes controller for policy-driven and predictive growth of persistent volume capacity, licensed under Apache-2.0. It queries filesystem usage from a Prometheus-compatible endpoint and requests storage expansion via the Kubernetes PVC API. CSI drivers remain responsible for volume and filesystem expansion.
 
-## Build and deploy
+**Status:** early-stage independent open-source project; alpha API. Not a CNCF member project or certified integration.
 
-Run `go test ./...` with Go 1.25.7+ and `docker build -t storage-autoscaler:dev .`. GitHub Actions tests and builds linux/amd64 and linux/arm64 images; on main and tags it publishes to GHCR. Make the package public separately if anonymous pulls are desired. Use a tested immutable tag or digest for production. The default deployment expects the latest published image.
+## Features
+
+- Capacity and inode utilization thresholds; optional time-series forecasting
+- Per-claim or label-selector policies, minimum growth, maximum capacity and cooldowns
+- Resize-in-progress protection, persistent cooldown annotation and optimistic locking
+- Grow-only expansion; no cloud credentials, cloud SDK, workload restart, or mutation of CSI-owned status
+- Multi-architecture container builds (linux/amd64 and linux/arm64)
+
+## Getting started
+
+Prerequisites: a Kubernetes cluster, a CSI driver with volume expansion and usable kubelet volume statistics, an expandable StorageClass, and a reachable Prometheus-compatible endpoint. Ensure the metrics endpoint is scoped to the local cluster.
 
 ```sh
+git clone https://github.com/derhornspieler/storage-autoscaler.git
+cd storage-autoscaler
 kubectl apply -k .
 kubectl get pods -n storage-autoscaler
 ```
 
-Prometheus must scrape kubelet volume stats and be reachable by the operator. Set spec.prometheusURL per policy if necessary. Only trusted cluster administrators should be allowed to create VolumeAutoscaler resources because the Prometheus URL controls outbound queries and the operator can patch PVCs across namespaces.
+The default deployment references `ghcr.io/derhornspieler/storage-autoscaler:latest`. Verify the image is published and accessible before deployment; use an immutable tested digest for production.
 
-## Compatibility
+Create an expansion policy in the same namespace as an existing filesystem PVC. See [example policy](examples/volumeautoscaler.yaml); edit the target, capacity cap, and metrics endpoint before applying it. Only trusted cluster administrators should create policies: the operator can patch PVCs across namespaces and a policy's metrics endpoint controls outbound requests.
 
-Any CSI-backed filesystem PVC with a StorageClass that permits expansion and usable kubelet metrics is eligible. EBS (gp3/io2), Azure Disk, Longhorn, vSphere and Ceph RBD are candidates, not certified integrations. Raw block, unbound and non-expandable volumes are rejected. CSI implementations that require offline expansion need an operator-approved maintenance workflow; this controller deliberately does not restart pods or clear CSI-owned conditions.
+## Portability
 
-For EKS, install and configure the EBS CSI driver with its own IAM permissions; the autoscaler needs only Kubernetes RBAC. See examples/eks for a gp3 StorageClass and conservative policy; adjust names and namespaces. The standard EKS driver uses ebs.csi.aws.com; EKS Auto Mode has a distinct provisioner. EBS has modification limits and asynchronous operations: the example requests a six-hour cooldown, but no Kubernetes-only controller can guarantee the provider's rolling quota or confirm backend optimization completion. Monitor driver events and ensure adequate headroom.
+The core controller does not depend on a specific distribution, storage vendor, public cloud, or workload operator. Compatibility depends on CSI capabilities, metrics availability, backend limits and filesystem support. Provider-specific examples are optional and do not change the controller implementation. See [compatibility](docs/compatibility.md).
 
-## Policy and safety
+For GitOps, do not continuously reconcile a live PVC's requested capacity to a fixed value; configure narrowly scoped drift exclusions. Coordinate operator-owned PVC sizing with the owning workload operator. Offline expansion requires approved maintenance; this controller does not restart workloads or override CSI conditions.
 
-Target exactly one PVC name or a nonempty label selector in the policy namespace. Set maxSize, thresholdPercent and increasePercent; optionally set minimum growth, polling and cooldown. Optional forecastSeconds (0 disables it) uses Prometheus predict_linear over six hours of used-byte history; validate forecasting with representative workloads before enabling. Inode thresholds are independent of byte usage. Missing required metrics prevent expansion. PVC requests ahead of reported capacity, active resize conditions, and active allocated-resource statuses block new requests. A PVC annotation and optimistic locking protect cooldown across restarts and competing policies. Expansion is grow-only.
+## Development and community
 
-GitOps: do not manage live PVC requested capacity from a fixed desired-state source. For Argo CD, use a narrowly scoped ignoreDifferences rule for /spec/resources/requests/storage on selected PVCs plus RespectIgnoreDifferences=true. For operator-owned claims, coordinate resizing through the owner; this standalone controller does not automatically patch CNPG or other workload controllers. Test application-specific behavior first.
+```sh
+go mod verify
+go test ./...
+docker build -t storage-autoscaler:dev .
+```
+
+- [Contributing](CONTRIBUTING.md)
+- [Maintainers](MAINTAINERS.md)
+- [Governance](GOVERNANCE.md)
+- [Code of conduct](CODE_OF_CONDUCT.md)
+- [Security policy](SECURITY.md)
+- [Roadmap](ROADMAP.md)
+- [Architecture](docs/architecture.md)
 
 ## License
 
-Controller source retains its original Apache-2.0 notices. See [LICENSE](LICENSE).
+Licensed under [Apache-2.0](LICENSE); original copyright notices are preserved.

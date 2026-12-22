@@ -34,9 +34,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
-	autoscalingv1alpha1 "github.com/derhornspieler/svc-aegisgroup-storage-autoscaler/api/v1alpha1"
-	appmetrics "github.com/derhornspieler/svc-aegisgroup-storage-autoscaler/internal/metrics"
-	promclient "github.com/derhornspieler/svc-aegisgroup-storage-autoscaler/internal/prometheus"
+	autoscalingv1alpha1 "github.com/derhornspieler/storage-autoscaler/api/v1alpha1"
+	appmetrics "github.com/derhornspieler/storage-autoscaler/internal/metrics"
+	promclient "github.com/derhornspieler/storage-autoscaler/internal/prometheus"
 )
 
 const (

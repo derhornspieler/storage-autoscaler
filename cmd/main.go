@@ -29,9 +29,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
-	autoscalingv1alpha1 "github.com/derhornspieler/svc-aegisgroup-storage-autoscaler/api/v1alpha1"
-	"github.com/derhornspieler/svc-aegisgroup-storage-autoscaler/internal/controller"
-	_ "github.com/derhornspieler/svc-aegisgroup-storage-autoscaler/internal/metrics"
+	autoscalingv1alpha1 "github.com/derhornspieler/storage-autoscaler/api/v1alpha1"
+	"github.com/derhornspieler/storage-autoscaler/internal/controller"
+	_ "github.com/derhornspieler/storage-autoscaler/internal/metrics"
 	// +kubebuilder:scaffold:imports
 )
 
