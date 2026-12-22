@@ -59,3 +59,33 @@ subjects:
   - kind: ServiceAccount
     name: storage-autoscaler
     namespace: storage-autoscaler
+---
+# The client-go leader-election recorder emits core/v1 Events in the
+# operator namespace. Do not grant core Event write access cluster-wide.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: storage-autoscaler-leader-events
+  namespace: storage-autoscaler
+  labels:
+    app.kubernetes.io/name: storage-autoscaler
+rules:
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create", "patch", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: storage-autoscaler-leader-events
+  namespace: storage-autoscaler
+  labels:
+    app.kubernetes.io/name: storage-autoscaler
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: storage-autoscaler-leader-events
+subjects:
+  - kind: ServiceAccount
+    name: storage-autoscaler
+    namespace: storage-autoscaler
