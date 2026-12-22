@@ -19,7 +19,7 @@ cleanup() {
   rm -rf "$work"
   exit "$rc"
 }
-docker network create --internal "$name"
+docker network create "$name"
 trap cleanup EXIT
 docker pull "$baseline"
 docker tag "$baseline" "$name:baseline"
@@ -30,8 +30,14 @@ kind load docker-image "$name:baseline" "$name:candidate" --name "$name"
 k() { kubectl --context "kind-$name" --request-timeout=90s "$@"; }
 ns=storage-autoscaler
 op() { k -n "$ns" "$@"; }
+# kind requires a default route during bootstrap. Disconnect only our
+# disposable node after staging, before deploying the operator.
+node() { docker exec "$name-control-plane" "$@"; }
+node ip -4 route del default
+if [[ -n $(node ip -6 route show default) ]]; then node ip -6 route del default; fi
 isolated() {
-  [[ $(docker network inspect "$name" --format '{{.Internal}}') == true ]]
+  [[ -z $(node ip -4 route show default) && -z $(node ip -6 route show default) ]]
+  if node ip route get 192.0.2.1 >/dev/null 2>&1; then return 1; fi
   docker inspect "$name-control-plane" | jq -e --arg n "$name" '.[0].NetworkSettings.Networks | keys == [$n]' >/dev/null
 }
 isolated

@@ -48,26 +48,7 @@ cleanup() {
       kn get pvc,pod,volumeautoscaler -o wide >&2 || true
       kn get volumeautoscaler -o yaml >&2 || true
       kn get events --sort-by=.metadata.creationTimestamp >&2 || true
-      if ((soak)); then
-  # The benchmark runtime includes the soak interval.
-  start_tx=$(sql 'SELECT count(*) FROM pgbench_history')
-  previous=$start_tx
-  end=$((SECONDS+soak))
-  while ((SECONDS<end)); do
-    sleep 30
-    bench_ok || die 'Benchmark failed during soak'
-    current=$(sql 'SELECT count(*) FROM pgbench_history')
-    ((current>previous)) || die 'No transaction progress during soak'
-    previous=$current
-    [[ $(request) == "${max}Gi" && $(capacity) == "${max}Gi" && $(events) == "$stages" ]] || die 'Unexpected expansion during soak'
-    [[ $(kn get pod pg -o jsonpath='{.metadata.uid}') == "$uid" && $(kn get pod pg -o jsonpath='{.status.containerStatuses[0].restartCount}') == 0 ]] || die 'Database interrupted during soak'
-    [[ $(sql "SELECT md5(data) FROM payload WHERE id=1") == "$sentinel" ]] || die 'Soak checksum mismatch'
-    echo "Soak progress: history=$current"
-  done
-  [[ $(sql 'SELECT count(*) FROM payload') == "$rows" ]] || die 'Payload count changed'
-  echo "PASS soak: ${soak}s minimum, history $start_tx->$previous, cap ${max}Gi"
-fi
-kn exec pg -- tail -n 20 /tmp/pgbench.log >&2 || true
+      kn exec pg -- tail -n 20 /tmp/pgbench.log >&2 || true
     fi
     [[ -n "$pv" ]] || pv=$(kn get pvc data -o jsonpath='{.spec.volumeName}' 2>/dev/null || true)
     if ! k delete namespace "$ns" --wait=false; then

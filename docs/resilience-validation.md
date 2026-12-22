@@ -56,9 +56,9 @@ Record exact immutable controller and harness references, Kubernetes and CSI ver
 | Two controllers | Local lifecycle job | Two ready replicas, loss of elected pod, new holder and leader Event. |
 | Upgrade and rollback | Local lifecycle job | Deploy pinned baseline, roll forward to a locally built candidate and return to baseline. This checks readiness and leadership, not CRD migration. |
 | Sustained writes | PostgreSQL soak below | Continued transaction growth, stable capacity and event count, unchanged pod and payload sentinel. |
-| Disconnected deployment | Local lifecycle job | Controller starts with preloaded images, pull policy Never and only an internal Docker network. Full offline cluster installation and disconnected CSI growth require a separately isolated environment. |
+| Disconnected deployment | Local lifecycle job | Controller starts with preloaded images, pull policy Never and no default route from the staged kind node. Full offline cluster installation and disconnected CSI growth require a separately isolated environment. |
 
-The candidate filters source samples older than 120 seconds before aggregation. This assumes scrapes comfortably inside that window. A slower deployment may report missing data. The HTTP fixture models filtering and does not execute PromQL. Run a real Prometheus check before rollout. Do not apply candidate behavior retroactively to earlier image results.
+The candidate filters source samples older than 120 seconds before aggregation. This assumes scrapes comfortably inside that window. A slower deployment may report missing data. The HTTP fixture models filtering and does not execute PromQL. The promtool job evaluates the boundary, stale-only, mixed and forecast cases independently. Verify scrape intervals before rollout. Do not apply candidate behavior retroactively to earlier image results.
 
 Run the local job on an ephemeral Docker host with kind, kubectl and jq. It downloads inputs while staging, creates its own kubeconfig and cluster, then removes the cluster and network on exit.
 
