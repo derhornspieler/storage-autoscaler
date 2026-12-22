@@ -15,6 +15,7 @@ This repeatable acceptance procedure exercises a real CSI driver without any clo
 | Kubernetes | CSI driver/version | Operator image digest | Online or offline | Request | PVC and filesystem growth | Data/UID preserved | Cap & deny checks | Result |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | EKS server v1.37.1-eks-91f89a9; node v1.37.3-eks-609cc31 | AWS EBS CSI v1.70.0-eksbuild.1 | `sha256:aa35344c0611a4ab717f3bdd820e02d811d9fd8aae8a51b2e98375e263f50021` | Online | 1Gi → 2Gi | PVC status 2Gi; 996780 → 2028392 KiB | Yes; no writer restarts | Cap held; deny test pending | Positive smoke PASS, 2026-12-22 |
+| AKS server v1.37.2; node v1.37.2 | Azure Disk CSI v1.36.3-3 | `sha256:5495da37efb10fc00c5b6b839dfbbe9d17978873f50cb9bdeb62238b3b66c23f` | Online | 2Gi → 3Gi | PVC status 3Gi; 1992552 → 3024680 KiB | Yes; original database pod; zero restarts | Cap held past cooldown; deny test pending | PostgreSQL workload PASS, 2026-12-22 |
 | Other combinations | Pending | Pending | — | — | — | — | — | Not run |
 
 Record dates, exact versions, relevant sanitized events and metrics. Distinguish a positive smoke pass from complete acceptance; only claim the tests and combinations actually exercised. Repeat for distinct driver implementations and Kubernetes versions; a passing run on one driver does not imply compatibility with all drivers.
@@ -58,7 +59,7 @@ This evidence applies to that tested image and the following environment. It doe
 
 A nonfatal leader-election log warning was observed: creation of core/v1 Events was forbidden in the operator's own namespace. It did not prevent leader election or successful autoscaling in the run. The manifest correction adds a namespace-scoped Role and RoleBinding for core Event creation/patch/update in the operator namespace only, preserving the existing cluster-wide permissions without granting cluster-wide core Event writes. The tested digest above predates this manifest correction; a live RBAC retest is pending.
 
-Additional validation remains pending: non-expandable StorageClass rejection, cooldown while below the maximum cap, additional CSI drivers (including Azure Disk CSI) and Kubernetes versions, and a live retest with the updated RBAC. This positive smoke pass is not the complete acceptance suite, a production-readiness guarantee, or a CNCF certification.
+Additional validation remains pending: non-expandable StorageClass rejection, cooldown while below the maximum cap, additional CSI drivers beyond the Azure Disk run documented below, other Kubernetes versions, and an EBS live retest with the updated RBAC. This positive smoke pass is not the complete acceptance suite, a production-readiness guarantee, or a CNCF certification.
 
 ## PostgreSQL workload validation (opt-in)
 
@@ -90,4 +91,35 @@ A second automatic expansion (`STAGES=2`) increases the maximum to `INITIAL_GI +
 
 Independent pre-cap cooldown enforcement, non-expandable StorageClass rejection, metrics outages/staleness, parallel claims and controller restart recovery must be evaluated as separate bounded cases; this harness does not claim to certify those paths. For a standalone cooldown probe, use a fresh disposable claim with a cap above the first expansion, a sufficiently long cooldown, and sustained utilization above 75% after that first resize; observe a stable request and unchanged scale-event count across at least two polls before cooldown expiry, then remove the test policy without causing an unapproved second backend modification.
 
-**Evidence status:** this harness is an opt-in acceptance tool; syntax/guard checks in regular CI are not live results. Record the exact tested commit, runtime image digests, Kubernetes and driver versions, threshold samples, data and transaction checks, cooldown/cap observations and backend cleanup only after executing it. The prior 1Gi → 2Gi EBS smoke evidence remains separate.
+**Evidence status:** this harness is an opt-in acceptance tool; syntax/guard checks in regular CI are not live results. The AKS workload evidence below is tied to its exact tested script revision and operator image. The prior 1Gi → 2Gi EBS smoke evidence remains separate.
+
+## Live Azure Disk PostgreSQL workload — 2026-12-22
+
+In an isolated, temporary Azure Kubernetes Service cluster, a real PostgreSQL workload triggered a live, online Azure Disk CSI expansion. The harness ran until completion with a sustained bounded-rate `pgbench` load, and the generated namespace, PV and managed disk were reclaimed.
+
+| Check | Observed result |
+| --- | --- |
+| Kubernetes control plane and node | `v1.37.2` |
+| CSI driver | Azure Disk CSI `v1.36.3-3` |
+| Storage configuration | StandardSSD_LRS, ReadWriteOnce filesystem; expandable StorageClass; Delete reclaim policy |
+| Operator image digest | `sha256:5495da37efb10fc00c5b6b839dfbbe9d17978873f50cb9bdeb62238b3b66c23f` |
+| Exact tested harness script revision | [`f2f9ec011967beac6d55a0d3fdf46d16e8087875`](https://github.com/derhornspieler/storage-autoscaler/blob/f2f9ec011967beac6d55a0d3fdf46d16e8087875/tests/e2e/csi-pgbench.sh) |
+| PostgreSQL image digest | `sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8` |
+| Prometheus image digest | `sha256:63805ebb8d2b3920190daf1cb14a60871b16fd38bed42b857a3182bc621f4996` |
+| Policy threshold / cooldown | 75% / 120 seconds |
+| Fresh baseline utilization | 3.622% |
+| Fresh trigger utilization | 78.535% |
+| PVC request and reported capacity | 2Gi → 3Gi |
+| Mounted filesystem capacity | 1992552 → 3024680 KiB |
+| Database progress across the resize | Transaction counter 1043 → 5887; 266241 payload rows at the stage check |
+| Workload continuity | Original database pod; zero container restarts |
+| Maximum size and cooldown | 75.128% actual utilization both before and after cooldown; still capped at 3Gi; exactly one scale event |
+| Harness result | Exit status 0 (pass), including the harness data/integrity assertions |
+| Kubernetes cleanup | Generated test namespace and PV removed |
+| Azure cleanup | Independent managed-disk lookup returned `ResourceNotFound`; both temporary resource groups subsequently verified absent |
+
+The harness revision above predates subsequent changes to the harness and CI guards. This evidence does not certify a later script revision, other images or versions, additional failure-mode and multi-stage cases, or every storage driver. The maximum-size check is distinct from a standalone cooldown check with growth headroom.
+
+An EKS PostgreSQL workload run was also attempted, but a successful full workload expansion could not be verified. The positive EBS 1Gi → 2Gi smoke run remains valid for its tested image and environment; repeat the full workload harness on EKS before recording a workload pass there.
+
+This record contains only sanitized test measurements, public code references and public image digests. It is implementation evidence, not certification or a comprehensive production-readiness guarantee.
