@@ -130,7 +130,7 @@ This record contains only sanitized test measurements, public code references an
 
 ### PostgreSQL under load · 2026-12-22
 
-[Download the stage-one measurements as CSV](validation/2026-12-22-pgbench.csv). Each row represents one observed expansion in a disposable lab. The controller evaluated Prometheus filesystem usage against a 75% threshold while PostgreSQL accepted writes. Both original database pods stayed up with zero container restarts.
+[Download the stage measurements as CSV](validation/2026-12-22-pgbench.csv). Each row represents one observed expansion in a disposable lab. The controller evaluated Prometheus filesystem usage against a 75% threshold while PostgreSQL accepted writes. Both original database pods stayed up with zero container restarts.
 
 | Observation | EKS / EBS CSI | AKS / Azure Disk CSI |
 | --- | ---: | ---: |
@@ -143,7 +143,18 @@ This record contains only sanitized test measurements, public code references an
 
 History counts are cumulative samples of `pgbench_history`. Their increase shows transaction progress across each resize. The sampling windows differed, so these counts cannot rank providers by throughput or establish a latency or availability guarantee.
 
-**Scope.** EKS passed stage one. After the 120-second cooldown the first EBS modification was still optimizing, so the harness skipped the second expansion. No verified 4 GiB result is included. The [AKS record](#live-azure-disk-postgresql-workload--2026-12-22) covers one stage and a 3 GiB cap. The extended AKS run lost its ephemeral logs. Azure activity records confirmed deletion of four disks and both lab groups were absent. Cleanup alone cannot establish the test outcomes.
+**Scope.** EKS passed stage one. After the 120-second cooldown the first EBS modification was still optimizing, so the harness skipped the second expansion. A separate retry completed both stages as described below. The [AKS record](#live-azure-disk-postgresql-workload--2026-12-22) covers one stage and a 3 GiB cap. The extended AKS run lost its ephemeral logs. Azure activity records confirmed deletion of four disks and both lab groups were absent. Cleanup alone cannot establish the test outcomes.
+
+### EKS consecutive growth retry · 2026-12-22
+
+The two-stage pgbench retry exited 0. It retained a 120-second controller cooldown and extended the harness backend check timeout from 60 to 1,250 seconds. The check confirmed the 3 GiB EBS modification had completed before allowing more writes. The initial usage was 3.596%. The CSV leaves the second baseline blank because it was not sampled separately.
+
+| Growth | Trigger | Filesystem (KiB) | History rows | Payload rows |
+| --- | ---: | ---: | ---: | ---: |
+| 2 → 3 GiB | 78.512% | 1,992,552 → 3,024,680 | 1,132 → 4,066 | 266,241 |
+| 3 → 4 GiB | 78.284% | 3,024,680 → 4,054,752 | 6,264 → 8,511 | 415,745 |
+
+The original pod had zero restarts. Exactly two scale events were recorded. Usage was 75.841% before and after the final cooldown and the 4 GiB cap held. The namespace and PV were removed. CloudFormation reported DELETE_COMPLETE for the disposable stack.
 
 ### EKS resilience · 2026-12-22
 
@@ -161,7 +172,7 @@ The live resilience harness exited 0. These results apply to the EKS run only. T
 
 ### AKS resilience · 2026-12-22
 
-The independent rerun used Azure Disk CSI (`disk.csi.azure.com`), the `managed-csi` class, [resilience harness 0cfc640](https://github.com/derhornspieler/storage-autoscaler/blob/0cfc640a0308e63dfb8b7ed48fd5c749094aace5/tests/e2e/csi-resilience.sh) and operator digest `sha256:5495da37efb10fc00c5b6b839dfbbe9d17978873f50cb9bdeb62238b3b66c23f`.
+The independent rerun exited 0 after removing the test namespaces and PVs. It used Azure Disk CSI (`disk.csi.azure.com`), the `managed-csi` class, [resilience harness 0cfc640](https://github.com/derhornspieler/storage-autoscaler/blob/0cfc640a0308e63dfb8b7ed48fd5c749094aace5/tests/e2e/csi-resilience.sh) and operator digest `sha256:5495da37efb10fc00c5b6b839dfbbe9d17978873f50cb9bdeb62238b3b66c23f`.
 
 | Scenario | Observed result |
 | --- | --- |
