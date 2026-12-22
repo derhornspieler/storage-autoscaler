@@ -22,6 +22,8 @@ jobs:
         with:
           go-version: '1.26.x'
       - run: go mod verify
+      - name: Check Kubernetes module compatibility
+        run: bash hack/check-kubernetes-modules.sh
       - run: go install github.com/google/go-licenses/v2@v2.0.1
       - name: Generate Go dependency license inventory
         run: go-licenses report ./... --include_tests > licenses.csv
