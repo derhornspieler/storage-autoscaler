@@ -59,3 +59,33 @@ This evidence applies to that tested image and the following environment. It doe
 A nonfatal leader-election log warning was observed: creation of core/v1 Events was forbidden in the operator's own namespace. It did not prevent leader election or successful autoscaling in the run. The manifest correction adds a namespace-scoped Role and RoleBinding for core Event creation/patch/update in the operator namespace only, preserving the existing cluster-wide permissions without granting cluster-wide core Event writes. The tested digest above predates this manifest correction; a live RBAC retest is pending.
 
 Additional validation remains pending: non-expandable StorageClass rejection, cooldown while below the maximum cap, additional CSI drivers (including Azure Disk CSI) and Kubernetes versions, and a live retest with the updated RBAC. This positive smoke pass is not the complete acceptance suite, a production-readiness guarantee, or a CNCF certification.
+
+## PostgreSQL workload validation (opt-in)
+
+The additional `tests/e2e/csi-pgbench.sh` harness exercises a real database on a freshly provisioned writable CSI filesystem. It uses a 75% utilization threshold rather than a deliberately low trigger and grows actual PostgreSQL table/TOAST data while `pgbench` runs at a bounded transaction rate. It does not patch PVCs directly or inject metrics.
+
+Run only in an approved disposable cluster on a StorageClass supporting online filesystem expansion and a Delete reclaim policy. Install the autoscaler first, record its image digest and apply the appropriate driver configuration. Use an existing kubelet-volume-metrics Prometheus service if possible; it must be queryable through the Kubernetes API service proxy as well as from the operator. On a brand-new isolated test cluster only, the optional minimal fixture `tests/e2e/lab-prometheus.yaml` can be created (check that its monitoring namespace, cluster role and binding do not already exist):
+
+```bash
+kubectl --context TEST_CONTEXT create -f tests/e2e/lab-prometheus.yaml
+kubectl --context TEST_CONTEXT -n monitoring rollout status deployment/prometheus --timeout=180s
+bash tests/e2e/csi-pgbench.sh --run-disposable-test TEST_CONTEXT TEST_STORAGE_CLASS http://prometheus.monitoring.svc:9090
+```
+
+The fixture scrapes nodes through the Kubernetes API's `nodes/proxy`; permission to GET that subresource can expose **more than metrics** from the kubelet and is unsuitable for routine production use. It is deliberately restricted to an isolated disposable cluster, and it uses ephemeral storage and keeps only volume-statistic metrics; do not reuse it as a production monitoring stack. The image is pinned to a known runtime digest; use an independently verified platform-compatible digest if running on another architecture. Remove the fixture and its RBAC after testing (or destroy the disposable cluster); the workload script deletes only its generated namespace and associated PV.
+
+Defaults: 2Gi initial, one 1Gi automatic expansion, 3Gi cap, 75% threshold, 30-second polls, 300-second cooldown; `INITIAL_GI` may be 2–10 and `COOLDOWN_SECONDS` 60–1800. Resize convergence defaults to 1200 seconds (`RESIZE_TIMEOUT_SECONDS` may be 120–1800). An explicitly approved PostgreSQL image (default `postgres:17-bookworm`) can be set with `POSTGRES_IMAGE`; prefer a verified digest. The database is reachable only over local loopback/unix socket and contains generated test data, not application credentials or production records. Bounded increments, filesystem pressure ceiling, read/write limits on the pod, command timeouts and generated namespace cleanup keep the exercise scoped; quota and external deletion still require operator verification.
+
+Acceptance criteria:
+- Observe a fresh claim-scoped Prometheus utilization sample below 75%, then verify that policy does not expand during initial polls.
+- Insert real SQL data in bounded batches with checkpoints; observe a fresh sample of at least 75%. No direct resize API call from the harness.
+- Verify exactly one autoscaler expansion event, expected PVC requested and reported capacities, and actual mounted filesystem growth. Preserve the original pod UID and require zero container restarts.
+- Verify concurrent transaction progress during the expansion interval, stable test-row checksum, expected total test-row count and consistency of benchmark account balances and history deltas. Inspect the benchmark log for observed SQL/transaction errors. This is a bounded load and integrity check, not a comprehensive database durability or performance benchmark.
+- Continue SQL growth at the cap, observe utilization at or above the threshold, wait past the last resize cooldown plus additional polls, and verify pressure and exact cap still hold.
+- Reclaim the generated namespace and recorded PV; verify the exact cloud/other backend volume is gone independently. Logs contain ephemeral backend handles; redact handles, account IDs, endpoints and credentials before sharing evidence publicly.
+
+A second automatic expansion (`STAGES=2`) increases the maximum to `INITIAL_GI + 2` GiB. It is explicitly opt-in and requires `BACKEND_READY_CHECK`, an executable, locally reviewed read-only check that receives the test volume handle as its sole argument and returns zero only once the previous backend modification is complete and another is allowed. It runs with a 60-second timeout after the controller cooldown and before the next SQL fill. A failure aborts the test rather than forcing another resize. Driver rate limits and completion states cannot be inferred solely from PVC/filesystem size. Do not perform repeated expansions where backend limits make them unsafe.
+
+Independent pre-cap cooldown enforcement, non-expandable StorageClass rejection, metrics outages/staleness, parallel claims and controller restart recovery must be evaluated as separate bounded cases; this harness does not claim to certify those paths. For a standalone cooldown probe, use a fresh disposable claim with a cap above the first expansion, a sufficiently long cooldown, and sustained utilization above 75% after that first resize; observe a stable request and unchanged scale-event count across at least two polls before cooldown expiry, then remove the test policy without causing an unapproved second backend modification.
+
+**Evidence status:** this harness is an opt-in acceptance tool; syntax/guard checks in regular CI are not live results. Record the exact tested commit, runtime image digests, Kubernetes and driver versions, threshold samples, data and transaction checks, cooldown/cap observations and backend cleanup only after executing it. The prior 1Gi → 2Gi EBS smoke evidence remains separate.
