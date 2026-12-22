@@ -30,6 +30,8 @@ jobs:
       - name: Validate PostgreSQL CSI workload harness guards (no live cluster)
         run: |
           bash -n tests/e2e/csi-pgbench.sh
+          bash tests/e2e/csi-pgbench.sh --validate-config test-context test-class http://prom.monitoring.svc:9090 | grep -F '/api/v1/namespaces/monitoring/services/http:prom:9090/proxy/api/v1/query'
+          bash tests/e2e/csi-pgbench.sh --validate-config test-context test-class https://prom.monitoring.svc.cluster.local | grep -F '/api/v1/namespaces/monitoring/services/https:prom:443/proxy/api/v1/query'
           if msg=$(bash tests/e2e/csi-pgbench.sh 2>&1); then exit 1; fi
           printf '%s\n' "$msg" | grep -F 'Usage:'
           for url in http://prom.example.com http://prom.monitoring.svc.example.com http://prom.monitoring.svc/path; do
