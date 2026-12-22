@@ -7,7 +7,7 @@ Unit tests use simulated drivers. [Live results](live-csi-validation.md#cross-pr
 | CSI driver family | Live evidence |
 | --- | --- |
 | AWS EBS CSI (`ebs.csi.aws.com`) | PostgreSQL stage one and resilience passed. Earlier online-expansion smoke passed (encrypted gp3; EKS v1.37.1, EBS CSI v1.70.0-eksbuild.1). [Detailed test record](live-csi-validation.md#live-ebs-smoke-test--2026-12-22) |
-| Azure Disk CSI (`disk.csi.azure.com`) | PostgreSQL stage one and cap passed. Extended resilience results unverified. [Test record](live-csi-validation.md#live-azure-disk-postgresql-workload--2026-12-22) |
+| Azure Disk CSI (`disk.csi.azure.com`) | PostgreSQL stage one and cap passed. The independent resilience rerun passed all eight functional checks. [Test record](live-csi-validation.md#live-azure-disk-postgresql-workload--2026-12-22) |
 | Google Persistent Disk CSI | Pending |
 | vSphere CSI | Pending |
 | Longhorn | Pending |
@@ -17,4 +17,4 @@ Unit tests use simulated drivers. [Live results](live-csi-validation.md#cross-pr
 [Generic policy](../examples/volumeautoscaler.yaml) works without choosing a provider in controller code. [Optional EBS example](../examples/eks/) demonstrates provider-dependent StorageClass configuration and a conservative cooldown; it is not required by the core. [Optional AKS / Azure Disk CSI validation example](../examples/aks/) illustrates a disposable Azure Disk StorageClass. Actual cloud quotas must be monitored separately.
 
 
-Use the [live CSI acceptance procedure](live-csi-validation.md) to establish reproducible driver-specific evidence. Remaining acceptance checks include AKS resilience, consecutive workload expansions, other driver/cluster combinations, and a live retest of a namespace-scoped RBAC fix for leader-election Event recording.
+Use the [live CSI acceptance procedure](live-csi-validation.md) to establish reproducible driver-specific evidence. Remaining acceptance checks include consecutive workload expansions, other driver/cluster combinations, and a live retest of a namespace-scoped RBAC fix for leader-election Event recording.

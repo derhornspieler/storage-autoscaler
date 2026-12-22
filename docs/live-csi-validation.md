@@ -147,7 +147,7 @@ History counts are cumulative samples of `pgbench_history`. Their increase shows
 
 ### EKS resilience · 2026-12-22
 
-The live resilience harness exited 0. These results apply to the EKS run only. The corresponding extended AKS assertions remain unverified.
+The live resilience harness exited 0. These results apply to the EKS run only. The separate AKS rerun is recorded below.
 
 | Scenario | Observed result |
 | --- | --- |
@@ -158,6 +158,21 @@ The live resilience harness exited 0. These results apply to the EKS run only. T
 | Cooldown and maximum size | Cooldown held with room to grow. The separate 2 GiB cap held under pressure. |
 | Non-expandable StorageClass | The control claim stayed at 1 GiB. |
 | Workload integrity | Original workload pods, zero restarts and matching sentinel checksums. |
+
+### AKS resilience · 2026-12-22
+
+The independent rerun used Azure Disk CSI (`disk.csi.azure.com`), the `managed-csi` class, [resilience harness 0cfc640](https://github.com/derhornspieler/storage-autoscaler/blob/0cfc640a0308e63dfb8b7ed48fd5c749094aace5/tests/e2e/csi-resilience.sh) and operator digest `sha256:5495da37efb10fc00c5b6b839dfbbe9d17978873f50cb9bdeb62238b3b66c23f`.
+
+| Scenario | Observed result |
+| --- | --- |
+| Metrics outage | At 13.178% byte usage the controller reported PollError and left claims unchanged. |
+| Recovery and namespace isolation | Two independent policies each expanded only their selected 1 GiB claim to 2 GiB. Both filesystems grew from 996,780 to 2,028,392 KiB. |
+| Inode pressure | 2.002% inode usage crossed the 1% trigger with 0.031% byte usage below the 99% byte threshold. |
+| Pending resize and restart | A resize was pending when the operator restart was submitted. Both claims converged with one scale event each. |
+| Cooldown | Pressure held at 6.476% above the 5% threshold while there was headroom to 3 GiB. No second patch occurred. |
+| Cap | A 2 GiB maximum held at 6.476% after reducing the cooldown to one second. |
+| Non-expandable class | At 13.178% usage the control claim stayed at 1 GiB. Azure independently reported three attached disks of 2, 2 and 1 GiB in Succeeded state. |
+| Integrity | All original workload pods remained in place with zero restarts and matching sentinel checksums. |
 
 These are sanitized observations from the test runs. The EKS workload and resilience summary lacks independently verified revision and image metadata. Do not infer those versions from the earlier smoke test. See [the PostgreSQL harness](../tests/e2e/csi-pgbench.sh) and [the resilience harness in PR #24](https://github.com/derhornspieler/storage-autoscaler/blob/0cfc640a0308e63dfb8b7ed48fd5c749094aace5/tests/e2e/csi-resilience.sh) for the procedures.
 
