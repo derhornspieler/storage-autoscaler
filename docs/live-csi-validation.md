@@ -111,6 +111,7 @@ In an isolated, temporary Azure Kubernetes Service cluster, a real PostgreSQL wo
 | Fresh trigger utilization | 78.535% |
 | PVC request and reported capacity | 2Gi → 3Gi |
 | Mounted filesystem capacity | 1992552 → 3024680 KiB |
+| Independent Azure disk capacity after resize | Not captured; PVC status and mounted filesystem growth were verified |
 | Database progress across the resize | Transaction counter 1043 → 5887; 266241 payload rows at the stage check |
 | Workload continuity | Original database pod; zero container restarts |
 | Maximum size and cooldown | 75.128% actual utilization both before and after cooldown; still capped at 3Gi; exactly one scale event |
