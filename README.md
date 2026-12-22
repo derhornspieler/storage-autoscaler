@@ -29,6 +29,10 @@ The default deployment references `ghcr.io/derhornspieler/storage-autoscaler:lat
 
 Create an expansion policy in the same namespace as an existing filesystem PVC. See [example policy](examples/volumeautoscaler.yaml); edit the target, capacity cap, and metrics endpoint before applying it. Only trusted cluster administrators should create policies: the operator can patch PVCs across namespaces and a policy's metrics endpoint controls outbound requests.
 
+## Metric freshness
+
+Use a Prometheus scrape interval well below 120 seconds. The controller filters older samples before aggregating usage, capacity, inode and forecast data. Missing current usage or capacity blocks expansion. The lab uses a 15-second interval. Review scrape and ingestion delays before upgrading. See [resilience checks](docs/resilience-validation.md).
+
 ## Portability
 
 The core controller does not depend on a specific distribution, storage vendor, public cloud, or workload operator. Compatibility depends on CSI capabilities, metrics availability, backend limits and filesystem support. Provider-specific examples are optional and do not change the controller implementation. See [compatibility](docs/compatibility.md).

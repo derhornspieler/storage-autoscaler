@@ -45,3 +45,33 @@ A pending CSI state may be too brief to observe. Only claim a restart-during-pen
 * **Storage drivers:** validate each backend's own behavior including online vs offline expansion; no single passing backend validates other CSI drivers.
 
 Record exact immutable controller and harness references, Kubernetes and CSI versions, StorageClass settings, sanitized observed output, explicit PASS/FAIL/SKIP, requested/reported filesystem size and backend cleanup. Do not publish resource IDs/volume handles, account/subscription details, credentials, private endpoints or unexecuted results. A live pass is scoped evidence, not a general certification.
+
+## Extended validation
+
+| Area | How to exercise it | What a pass establishes |
+| --- | --- | --- |
+| RBAC and namespace isolation | Local lifecycle job plus live concurrent claims | Service account can patch PVCs but cannot read Secrets, delete PVCs or edit PVs or classes. Only its namespace permits core Event creation. Cross-namespace PVC access is intentional. Policy isolation is a separate selector test. |
+| Stale, missing and malformed samples | TestReconcileFaultRecovery | Simulated empty vector after timestamp filtering, absent samples and broken JSON suppress requests. Valid data restores one request. |
+| CSI failure and recovery | TestReconcileFaultRecovery | Injected ControllerResizeFailed suppresses requests across two polls. When cleared, the controller scales once. This does not interrupt a managed driver. |
+| Two controllers | Local lifecycle job | Two ready replicas, loss of elected pod, new holder and leader Event. |
+| Upgrade and rollback | Local lifecycle job | Deploy pinned baseline, roll forward to a locally built candidate and return to baseline. This checks readiness and leadership, not CRD migration. |
+| Sustained writes | PostgreSQL soak below | Continued transaction growth, stable capacity and event count, unchanged pod and payload sentinel. |
+| Disconnected deployment | Local lifecycle job | Controller starts with preloaded images, pull policy Never and no default route from the staged kind node. Full offline cluster installation and disconnected CSI growth require a separately isolated environment. |
+
+The candidate filters source samples older than 120 seconds before aggregation. This assumes scrapes comfortably inside that window. A slower deployment may report missing data. The HTTP fixture models filtering and does not execute PromQL. The promtool job evaluates the boundary, stale-only, mixed and forecast cases independently. Verify scrape intervals before rollout. Do not apply candidate behavior retroactively to earlier image results.
+
+Run the local job on an ephemeral Docker host with kind, kubectl and jq. It downloads inputs while staging, creates its own kubeconfig and cluster, then removes the cluster and network on exit.
+
+```sh
+bash tests/e2e/isolated-lifecycle.sh --run-local-kind
+go test ./internal/controller -run TestReconcileFaultRecovery -count=1
+```
+
+For a 30-minute soak at the cap, follow the [PostgreSQL lab prerequisites](live-csi-validation.md). Use a separate approved lab, record the tested digest and retain the exit status and selected results outside the lab. Budget for setup, growth and cleanup in addition to the requested soak duration.
+
+```sh
+SOAK_SECONDS=1800 bash tests/e2e/csi-pgbench.sh --run-disposable-test \
+  TEST_CONTEXT TEST_STORAGE_CLASS http://prometheus.monitoring.svc:9090
+```
+
+The soak defaults to off. Enabled durations are 60–3600 seconds. Each sample checks transaction progress after a 30-second sleep. An interrupted run is inconclusive. The presence of these tests in the repository alone does not indicate a pass.

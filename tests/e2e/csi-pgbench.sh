@@ -11,6 +11,8 @@ context=$2; class=$3; prom=$4
 [[ "$prom" =~ ^(https?)://([a-z0-9]([a-z0-9-]*[a-z0-9])?)\.([a-z0-9]([a-z0-9-]*[a-z0-9])?)\.svc(\.cluster\.local)?(:([0-9]+))?/?$ ]] || die "Prometheus must be a cluster-local service URL"
 scheme=${BASH_REMATCH[1]}; promservice=${BASH_REMATCH[2]}; promns=${BASH_REMATCH[4]}; promport=${BASH_REMATCH[8]:-80}
 [[ "$scheme" != https || "${BASH_REMATCH[8]}" != "" ]] || promport=443
+soak=${SOAK_SECONDS:-0}
+[[ $soak =~ ^(0|[1-9][0-9]{0,3})$ ]] && ((soak==0 || (soak>=60 && soak<=3600))) || die 'SOAK_SECONDS must be zero or 60..3600'
 initial=${INITIAL_GI:-2}; stages=${STAGES:-1}; cooldown=${COOLDOWN_SECONDS:-300}; resize_timeout=${RESIZE_TIMEOUT_SECONDS:-1200}
 for n in "$initial" "$stages" "$cooldown" "$resize_timeout"; do [[ "$n" =~ ^[1-9][0-9]*$ ]] || die "Numeric settings must be positive integers"; done
 (( initial >= 2 && initial <= 10 && stages <= 2 && cooldown >= 60 && cooldown <= 1800 && resize_timeout >= 120 && resize_timeout <= 1800 )) || die "Settings exceed disposable safety bounds"
@@ -159,7 +161,7 @@ kn exec pg -- pgbench -i -s 1 -U postgres postgres
 sql "CREATE TABLE payload (id bigserial PRIMARY KEY, data bytea NOT NULL); ALTER TABLE payload ALTER COLUMN data SET STORAGE EXTERNAL; INSERT INTO payload(data) VALUES (decode('0011223344556677','hex'));"
 sentinel=$(sql "SELECT md5(data) FROM payload WHERE id=1")
 # Continue at a bounded rate during fill and resize, without reaching disk exhaustion.
-kn exec pg -- sh -c 'pgbench -T 5400 -P 5 -c 2 -j 2 -R 10 -U postgres postgres >/tmp/pgbench.log 2>&1 </dev/null & echo $! >/tmp/pgbench.pid'
+kn exec pg -- env BENCH_SECONDS="$((5400+soak))" sh -c 'pgbench -T "$BENCH_SECONDS"  -P 5 -c 2 -j 2 -R 10 -U postgres postgres >/tmp/pgbench.log 2>&1 </dev/null & echo $! >/tmp/pgbench.pid'
 bench_ok() {
   kn exec pg -- sh -c 'kill -0 "$(cat /tmp/pgbench.pid)" && ! grep -E "aborted|ERROR:|FATAL:|PANIC:|failed [1-9]|failed transactions: [1-9]" /tmp/pgbench.log'
 }
@@ -278,4 +280,23 @@ bench_ok || die 'pgbench stopped or logged an error'
 [[ $(sql 'SELECT count(*) FROM payload') == "$rows" && $(sql "SELECT md5(data) FROM payload WHERE id=1") == "$sentinel" ]] || die 'Integrity failed at cap'
 [[ $(kn get pod pg -o jsonpath='{.metadata.uid}') == "$uid" && $(kn get pod pg -o jsonpath='{.status.containerStatuses[0].restartCount}') == 0 ]] || die 'Pod continuity failed at cap'
 echo "PASS: cap held at ${max}Gi with $capmetric% measured usage and $post_cap_metric% after cooldown; $stages scale event(s); no pod restart"
+if ((soak)); then
+  # The benchmark runtime includes the soak interval.
+  start_tx=$(sql 'SELECT count(*) FROM pgbench_history')
+  previous=$start_tx
+  end=$((SECONDS+soak))
+  while ((SECONDS<end)); do
+    sleep 30
+    bench_ok || die 'Benchmark failed during soak'
+    current=$(sql 'SELECT count(*) FROM pgbench_history')
+    ((current>previous)) || die 'No transaction progress during soak'
+    previous=$current
+    [[ $(request) == "${max}Gi" && $(capacity) == "${max}Gi" && $(events) == "$stages" ]] || die 'Unexpected expansion during soak'
+    [[ $(kn get pod pg -o jsonpath='{.metadata.uid}') == "$uid" && $(kn get pod pg -o jsonpath='{.status.containerStatuses[0].restartCount}') == 0 ]] || die 'Database interrupted during soak'
+    [[ $(sql "SELECT md5(data) FROM payload WHERE id=1") == "$sentinel" ]] || die 'Soak checksum mismatch'
+    echo "Soak progress: history=$current"
+  done
+  [[ $(sql 'SELECT count(*) FROM payload') == "$rows" ]] || die 'Payload count changed'
+  echo "PASS soak: ${soak}s minimum, history $start_tx->$previous, cap ${max}Gi"
+fi
 kn exec pg -- tail -n 8 /tmp/pgbench.log

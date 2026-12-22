@@ -117,7 +117,15 @@ func (r *VolumeAutoscalerReconciler) Reconcile(ctx context.Context, req ctrl.Req
     status.Name = pvc.Name
     status.CurrentSize = current
     labels := fmt.Sprintf("{namespace=%q,persistentvolumeclaim=%q}",pvc.Namespace,pvc.Name)
-    query := func(metric string) (float64,error) { return prom.Query(ctx,"max("+metric+labels+")") }
+    // Instant aggregate timestamps reflect evaluation time. Filter each
+    // source series before max so a stale high value cannot win.
+    query := func(metric string) (float64,error) {
+      series := metric+labels
+      if metric == "kubelet_volume_stats_health_abnormal" {
+        return prom.Query(ctx,"max("+series+")")
+      }
+      return prom.Query(ctx,"max("+series+" and (timestamp("+series+") >= time() - 120))")
+    }
     used, e1 := query("kubelet_volume_stats_used_bytes")
     capacity, e2 := query("kubelet_volume_stats_capacity_bytes")
     if e1 != nil || e2 != nil || !finite(used) || !finite(capacity) || used < 0 || capacity <= 0 {
@@ -136,7 +144,7 @@ func (r *VolumeAutoscalerReconciler) Reconcile(ctx context.Context, req ctrl.Req
       crossed = crossed || (ie == nil && te == nil && finite(iu) && finite(it) && iu >= 0 && it > 0 && 100*iu/it >= float64(va.Spec.InodeThresholdPercent))
     }
     if !crossed && va.Spec.ForecastSeconds > 0 {
-      predicted, err := prom.Query(ctx,fmt.Sprintf("max(predict_linear(kubelet_volume_stats_used_bytes%s[6h], %d))",labels,va.Spec.ForecastSeconds))
+      predicted, err := prom.Query(ctx,fmt.Sprintf("max(predict_linear(kubelet_volume_stats_used_bytes%s[6h], %d) and (timestamp(kubelet_volume_stats_used_bytes%s) >= time() - 120))",labels,va.Spec.ForecastSeconds,labels))
       crossed = err == nil && finite(predicted) && predicted > used && 100*predicted/capacity >= float64(threshold)
     }
     if crossed {

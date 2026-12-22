@@ -45,6 +45,8 @@ type resilienceMetrics struct {
 	health string
 	outage bool
 	empty bool
+	stale bool
+	malformed bool
 }
 
 func defaultResilienceMetrics() resilienceMetrics {
@@ -65,7 +67,12 @@ func resiliencePrometheus(t *testing.T, sample func(string) resilienceMetrics) s
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		if m.empty {
+		if m.malformed {
+            fmt.Fprint(w, `{"status":`)
+            return
+        }
+        // Model the empty vector returned when the selector filters old samples.
+        if m.empty || (m.stale && strings.Contains(query, "timestamp(") && strings.Contains(query, ">= time() - 120")) {
 			fmt.Fprint(w, `{"status":"success","data":{"resultType":"vector","result":[]}}`)
 			return
 		}
@@ -323,4 +330,52 @@ func TestReconcileSelectorConcurrentNamespaces(t *testing.T) {
 		if status:=resilienceVA(t,r,ns).Status;status.TotalScaleEvents!=1 || len(status.PVCs)!=1 || status.PVCs[0].Name!="data" {t.Fatalf("namespace %s isolated status incorrect: %+v",ns,status)}
 	}
 	assertResilienceRequest(t,resiliencePVC(t,r,resilienceNS,"ignored"),"2Gi")
+}
+
+func TestReconcileFaultRecovery(t *testing.T) {
+    for _, fault := range []string{"stale", "malformed JSON", "missing", "CSI failure"} {
+        t.Run(fault, func(t *testing.T) {
+            var mu sync.Mutex
+            m := defaultResilienceMetrics()
+            m.stale = fault == "stale"
+            m.malformed = fault == "malformed JSON"
+            m.empty = fault == "missing"
+            url := resiliencePrometheus(t, func(string) resilienceMetrics {
+                mu.Lock()
+                defer mu.Unlock()
+                return m
+            })
+            va, pvc, pv, sc := resilienceObjects(resilienceNS, resilienceClaim, "example.com/test-csi", url)
+            if fault == "CSI failure" {
+                pvc.Status.AllocatedResourceStatuses = map[corev1.ResourceName]corev1.ClaimResourceStatus{
+                    corev1.ResourceStorage: corev1.ClaimResourceStatus("ControllerResizeFailed"),
+                }
+            }
+            r := resilienceReconciler(t, va, pvc, pv, sc)
+            for i := 0; i < 2; i++ {
+                runResilienceReconcile(t, r, resilienceNS)
+                assertResilienceRequest(t, resiliencePVC(t, r, resilienceNS, resilienceClaim), "2Gi")
+                if resilienceVA(t, r, resilienceNS).Status.TotalScaleEvents != 0 {
+                    t.Fatal("scale event while fault active")
+                }
+            }
+            if fault == "CSI failure" {
+                current := resiliencePVC(t, r, resilienceNS, resilienceClaim)
+                current.Status.AllocatedResourceStatuses = nil
+                if err := r.Status().Update(context.Background(), current); err != nil {
+                    t.Fatal(err)
+                }
+            }
+            mu.Lock()
+            m = defaultResilienceMetrics()
+            mu.Unlock()
+            for i := 0; i < 2; i++ {
+                runResilienceReconcile(t, r, resilienceNS)
+            }
+            assertResilienceRequest(t, resiliencePVC(t, r, resilienceNS, resilienceClaim), "3Gi")
+            if resilienceVA(t, r, resilienceNS).Status.TotalScaleEvents != 1 {
+                t.Fatal("expected one expansion after recovery")
+            }
+        })
+    }
 }
