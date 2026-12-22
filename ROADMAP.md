@@ -6,8 +6,10 @@ This is a proposed, open roadmap; dates and priorities may change following comm
 - [x] Standalone CSI-agnostic reconciler with grow-only PVC patches
 - [x] Capacity and inode thresholds, opt-in predictive policies and persistent cooldown
 - [x] Unit tests, multi-architecture container workflow and generic quickstart
-- [ ] Run the [live CSI acceptance procedure](docs/live-csi-validation.md) and publish a compatibility matrix across Kubernetes versions
-- [ ] Metrics freshness, duplicate-series and cluster identity safeguards; test forecast accuracy
+- [x] Publish [driver results](docs/compatibility.md) and [live recovery evidence](docs/live-recovery.md) for EKS and AKS on Kubernetes 1.37
+- [ ] Extend the test matrix to other Kubernetes minor versions and drivers
+- [x] Reject stale usage and capacity samples
+- [ ] Duplicate-series and cluster identity safeguards; test forecast accuracy
 - [ ] Harden metrics endpoint configuration, network policy and namespace-level authorization
 - [ ] Validate policy bounds, quota and repeated failures; test restart and competing-policy recovery
 - [ ] Release versioning, documented upgrades, rollback and failure recovery
@@ -21,5 +23,6 @@ This is a proposed, open roadmap; dates and priorities may change following comm
 
 ## Foundation readiness
 - [ ] Review name, ownership, contribution rights and applicable trademark policies
+- [x] Prepare a [Sandbox application draft](docs/cncf-sandbox.md)
 - [ ] Complete CNCF Sandbox application and review required commitments
 - [ ] Submit only with maintainer authorization; acceptance and contribution agreement are separate steps

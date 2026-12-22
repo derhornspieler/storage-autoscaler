@@ -53,6 +53,8 @@ docker build -t storage-autoscaler:dev .
 - [Code of conduct](CODE_OF_CONDUCT.md)
 - [Security policy](SECURITY.md)
 - [Roadmap](ROADMAP.md)
+- [Adopters](ADOPTERS.md)
+- [CNCF Sandbox application draft](docs/cncf-sandbox.md)
 - [Architecture](docs/architecture.md)
 - [Alpha release and operator lifecycle](docs/release-lifecycle.md)
 
