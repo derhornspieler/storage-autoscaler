@@ -23,8 +23,8 @@ The software extends Kubernetes storage operations with Prometheus-compatible ob
 
 ## Before submitting
 - Confirm ownership, independent contribution rights, maintainer affiliation and signatory details.
-- Confirm public contact email(s), Landscape and LFX Insights listing status, dependency license compliance and any license exceptions.
-- Review name and trademark policies, governance and required contribution agreement commitments. Individual signatory must approve agreements; no agreement has been accepted.
+- Confirm public contact email(s), Landscape and LFX Insights listing status, dependency license compliance and any license exceptions. See [dependency audit](dependency-audit.md) for preliminary automated evidence.
+- Repository created February 2026; verify sustained development activity and the current application eligibility criteria. Review name and trademark policies, governance and required contribution agreement commitments. Individual signatory must approve agreements; no agreement has been accepted.
 - Complete security contact, application form and technical review preparation, and obtain explicit approval before posting an application.
 - Do not claim CNCF membership or use CNCF project branding unless admitted and onboarding is complete.
 
