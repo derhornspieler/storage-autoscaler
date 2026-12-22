@@ -59,7 +59,7 @@ This evidence applies to that tested image and the following environment. It doe
 
 A nonfatal leader-election log warning was observed: creation of core/v1 Events was forbidden in the operator's own namespace. It did not prevent leader election or successful autoscaling in the run. The manifest correction adds a namespace-scoped Role and RoleBinding for core Event creation/patch/update in the operator namespace only, preserving the existing cluster-wide permissions without granting cluster-wide core Event writes. The tested digest above predates this manifest correction; a live RBAC retest is pending.
 
-Additional validation remains pending: non-expandable StorageClass rejection, cooldown while below the maximum cap, additional CSI drivers beyond the Azure Disk run documented below, other Kubernetes versions, and an EBS live retest with the updated RBAC. This positive smoke pass is not the complete acceptance suite, a production-readiness guarantee, or a CNCF certification.
+This smoke run covered only positive expansion and the cap. See the [subsequent workload and resilience results](#cross-provider-results) for separate tests. The leader-election Event permission fix still needs explicit verification.
 
 ## PostgreSQL workload validation (opt-in)
 
@@ -121,6 +121,51 @@ In an isolated, temporary Azure Kubernetes Service cluster, a real PostgreSQL wo
 
 The harness revision above predates subsequent changes to the harness and CI guards. This evidence does not certify a later script revision, other images or versions, additional failure-mode and multi-stage cases, or every storage driver. The maximum-size check is distinct from a standalone cooldown check with growth headroom.
 
-An EKS PostgreSQL workload run was also attempted, but a successful full workload expansion could not be verified. The positive EBS 1Gi → 2Gi smoke run remains valid for its tested image and environment; repeat the full workload harness on EKS before recording a workload pass there.
+An earlier EKS workload attempt was inconclusive. The separate EKS run below verified the first expansion.
 
 This record contains only sanitized test measurements, public code references and public image digests. It is implementation evidence, not certification or a comprehensive production-readiness guarantee.
+
+
+## Cross-provider results
+
+### PostgreSQL under load · 2026-12-22
+
+[Download the stage-one measurements as CSV](validation/2026-12-22-pgbench.csv). Each row represents one observed expansion in a disposable lab. The controller evaluated Prometheus filesystem usage against a 75% threshold while PostgreSQL accepted writes. Both original database pods stayed up with zero container restarts.
+
+| Observation | EKS / EBS CSI | AKS / Azure Disk CSI |
+| --- | ---: | ---: |
+| Baseline → trigger | 0.001% → 78.251% | 3.622% → 78.535% |
+| PVC request and reported capacity | 2 → 3 GiB | 2 → 3 GiB |
+| Mounted filesystem (KiB) | 1,992,552 → 3,024,680 | 1,992,552 → 3,024,680 |
+| pgbench history rows before → after | 757 → 3,977 | 1,043 → 5,887 |
+| Payload rows at stage check | 268,289 | 266,241 |
+| Independent backend observation | Same attached EBS volume grew from 2 to 3 GiB | Disk size not captured |
+
+History counts are cumulative samples of `pgbench_history`. Their increase shows transaction progress across each resize. The sampling windows differed, so these counts cannot rank providers by throughput or establish a latency or availability guarantee.
+
+**Scope.** EKS passed stage one. After the 120-second cooldown the first EBS modification was still optimizing, so the harness skipped the second expansion. No verified 4 GiB result is included. The [AKS record](#live-azure-disk-postgresql-workload--2026-12-22) covers one stage and a 3 GiB cap. The extended AKS run lost its ephemeral logs. Azure activity records confirmed deletion of four disks and both lab groups were absent. Cleanup alone cannot establish the test outcomes.
+
+### EKS resilience · 2026-12-22
+
+The live resilience harness exited 0. These results apply to the EKS run only. The corresponding extended AKS assertions remain unverified.
+
+| Scenario | Observed result |
+| --- | --- |
+| Metrics outage and recovery | No resize during the outage. Scaling resumed after recovery. |
+| Concurrent policies in two namespaces | Two eligible claims grew from 1 to 2 GiB each. Each mounted filesystem grew from 996,780 to 2,028,392 KiB. |
+| Inode pressure | 2.002% inode usage triggered growth with only 0.005% byte usage. |
+| Controller restart during pending resize | Both claims converged without a duplicate expansion. |
+| Cooldown and maximum size | Cooldown held with room to grow. The separate 2 GiB cap held under pressure. |
+| Non-expandable StorageClass | The control claim stayed at 1 GiB. |
+| Workload integrity | Original workload pods, zero restarts and matching sentinel checksums. |
+
+These are sanitized observations from the test runs. The EKS workload and resilience summary lacks independently verified revision and image metadata. Do not infer those versions from the earlier smoke test. See [the PostgreSQL harness](../tests/e2e/csi-pgbench.sh) and [the resilience harness in PR #24](https://github.com/derhornspieler/storage-autoscaler/blob/0cfc640a0308e63dfb8b7ed48fd5c749094aace5/tests/e2e/csi-resilience.sh) for the procedures.
+
+### Recording subsequent runs
+
+1. Record UTC date, Kubernetes and CSI versions, StorageClass expansion and reclaim settings, image digests, exact harness commit, policy thresholds, cooldown and cap.
+2. Before starting a run, choose private storage that survives shell termination and lab deletion. Capture stdout, stderr and the harness exit code there. Keep raw logs private because they can contain cloud identifiers.
+3. Publish one sanitized CSV row per observed stage using the header above. Report failures, skips and missing observations separately with reasons. Preserve earlier attempts. Verify the volume identity and size independently where possible.
+4. Check workload identity, restarts, data integrity and backend deletion. Review the sanitized record before committing. Exclude accounts, volume handles, endpoints, credentials and tenant identifiers.
+
+These lab results support the project description and portability discussion in a [CNCF Sandbox application](https://github.com/cncf/sandbox/blob/main/.github/ISSUE_TEMPLATE/application.yml). They do not establish external adoption, CNCF acceptance or certification.
