@@ -1,0 +1,7 @@
+# Live recovery with PostgreSQL
+
+Use a dedicated disposable cluster only. This mode rolls the operator between two pinned images and deletes its elected pod. It creates a temporary StorageClass with a per-claim controller expansion Secret reference. The referenced Secret is absent until the test observes a real external-resizer failure and leadership change. This exercises the CSI control path before the driver RPC. It does not simulate a storage service outage.
+
+Install the operator with two replicas and the baseline image. Label its namespace `disposable=recovery`. Set BASELINE and CANDIDATE to distinct project images pinned by digest. Ensure the CSI external resizer can get only the test Secret in the test namespace if it lacks access. No credentials are stored in the empty test Secret. Follow the [PostgreSQL lab instructions](live-csi-validation.md) and set `LIVE_RECOVERY=1` and `SOAK_SECONDS=0`. Use a dedicated shell with an isolated kubeconfig.
+
+Require progress during both rollouts, a changed Lease holder and associated Event during a pending resize, one expansion after recovery, a larger filesystem, matching payload and no database restarts. The script leaves the candidate installed on success. Check backend reclamation separately before deleting the lab.
