@@ -128,6 +128,20 @@ This record contains only sanitized test measurements, public code references an
 
 ## Cross-provider results
 
+### Recovery and upgrade coverage
+
+The [controller tests](https://github.com/derhornspieler/storage-autoscaler/actions/runs/51122652549) and [isolated Kubernetes checks](https://github.com/derhornspieler/storage-autoscaler/actions/runs/51122652657) passed on [dbde0bd](https://github.com/derhornspieler/storage-autoscaler/tree/dbde0bde3041d2e55e38130ff08871985554f38a). The cloud runs used earlier builds. Each row identifies what still needs verification on EKS and AKS.
+
+| Scenario | Verified evidence | Remaining live check on each provider |
+| --- | --- | --- |
+| CSI failure and recovery | The simulated PVC reported `ControllerResizeFailed`. The controller held the request at 2 GiB until the error cleared, then requested 3 GiB exactly once. | In an isolated test, induce a reversible failure limited to one disposable claim. Record CSI events, requested and actual capacity and eligible retries. Verify convergence after recovery with no excess growth. |
+| Leader failover during expansion | Both cloud runs restarted the controller during a pending resize. In kind, a second replica took over the Lease and recorded a leader election Event. | With two replicas and a pending resize, remove the elected operator pod. Verify a new holder, one scale event, filesystem growth and continued writes. |
+| Upgrade and rollback under load | In kind, two replicas rolled forward to the candidate and back to the baseline with readiness and leadership checks. | During PostgreSQL writes, record both image digests, transaction progress, pod identity, checksums and capacity before and after each rollout. Verify no duplicate expansion. |
+
+Additional CI checks covered service account permissions, missing and malformed metrics, a 120-second freshness boundary in Prometheus, and startup with preloaded images after removing the kind node's default routes. Full offline installation and disconnected CSI expansion remain unverified.
+
+**Soak excluded.** The extended PostgreSQL soak is optional and excluded from this acceptance record. No sustained-duration pass is claimed. The workload measurements below cover the observed resize windows.
+
 ### PostgreSQL under load · 2026-12-22
 
 [Download the stage measurements as CSV](validation/2026-12-22-pgbench.csv). Each row represents one observed expansion in a disposable lab. The controller evaluated Prometheus filesystem usage against a 75% threshold while PostgreSQL accepted writes. Both original database pods stayed up with zero container restarts.
