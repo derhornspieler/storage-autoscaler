@@ -27,6 +27,8 @@ initial=${INITIAL_GI:-2}; stages=${STAGES:-1}; cooldown=${COOLDOWN_SECONDS:-300}
 for n in "$initial" "$stages" "$cooldown" "$resize_timeout"; do [[ "$n" =~ ^[1-9][0-9]*$ ]] || die "Numeric settings must be positive integers"; done
 (( initial >= 2 && initial <= 10 && stages <= 2 && cooldown >= 60 && cooldown <= 1800 && resize_timeout >= 120 && resize_timeout <= 1800 )) || die "Settings exceed disposable safety bounds"
 backend_ready_check=${BACKEND_READY_CHECK:-}
+backend_timeout=${BACKEND_CHECK_TIMEOUT_SECONDS:-60}
+[[ $backend_timeout =~ ^[1-9][0-9]{0,3}$ ]] && ((backend_timeout<=1800)) || die 'BACKEND_CHECK_TIMEOUT_SECONDS must be 1..1800'
 if ((stages>1)); then
   [[ -n "$backend_ready_check" && -x "$backend_ready_check" ]] || die 'STAGES=2 requires executable BACKEND_READY_CHECK (read-only, asserts previous backend modification complete)'
   command -v timeout >/dev/null || die 'timeout required for backend readiness check'
@@ -274,7 +276,7 @@ for ((stage=1;stage<=stages;stage++)); do
     # Provider-specific modification windows cannot be proven through the CSI API.
     # Wait at least cooldown; abort boundedly if backend refuses subsequent resize.
     sleep "$cooldown"
-    timeout 60s "$backend_ready_check" "$handle" || die "Previous backend modification not confirmed complete; skipping second resize"
+    timeout -k 10s "${backend_timeout}s" "$backend_ready_check" "$handle" || die "Previous backend modification not confirmed complete; skipping second resize"
   fi
 done
 # Challenge the cap with continuing actual database growth and a fresh high sample.
