@@ -13,6 +13,11 @@ scheme=${BASH_REMATCH[1]}; promservice=${BASH_REMATCH[2]}; promns=${BASH_REMATCH
 initial=${INITIAL_GI:-2}; stages=${STAGES:-1}; cooldown=${COOLDOWN_SECONDS:-300}; resize_timeout=${RESIZE_TIMEOUT_SECONDS:-1200}
 for n in "$initial" "$stages" "$cooldown" "$resize_timeout"; do [[ "$n" =~ ^[1-9][0-9]*$ ]] || die "Numeric settings must be positive integers"; done
 (( initial >= 2 && initial <= 10 && stages <= 2 && cooldown >= 60 && cooldown <= 1800 && resize_timeout >= 120 && resize_timeout <= 1800 )) || die "Settings exceed disposable safety bounds"
+backend_ready_check=${BACKEND_READY_CHECK:-}
+if ((stages>1)); then
+  [[ -n "$backend_ready_check" && -x "$backend_ready_check" ]] || die 'STAGES=2 requires executable BACKEND_READY_CHECK (read-only, asserts previous backend modification complete)'
+  command -v timeout >/dev/null || die 'timeout required for backend readiness check'
+fi
 max=$((initial+stages)); image=${POSTGRES_IMAGE:-postgres:17-bookworm}
 [[ "$image" =~ ^[a-zA-Z0-9._/:@-]+$ ]] || die "Invalid PostgreSQL image"
 for cmd in kubectl python3; do command -v "$cmd" >/dev/null || die "$cmd required"; done
@@ -237,6 +242,7 @@ for ((stage=1;stage<=stages;stage++)); do
     # Provider-specific modification windows cannot be proven through the CSI API.
     # Wait at least cooldown; abort boundedly if backend refuses subsequent resize.
     sleep "$cooldown"
+    timeout 60s "$backend_ready_check" "$handle" || die "Previous backend modification not confirmed complete; skipping second resize"
   fi
 done
 # Challenge the cap with continuing actual database growth and a fresh high sample.
@@ -257,9 +263,11 @@ PYTIME
 )
 ((delay<=cooldown+90)) || die 'Unexpected scale timestamp'
 sleep "$delay"
+post_cap_metric=$(metric 2>/dev/null || true)
+[[ -n "$post_cap_metric" ]] && ge75 "$post_cap_metric" || die 'Pressure not sustained after cooldown at cap'
 [[ $(request) == "${max}Gi" && $(events) == "$stages" ]] || die 'Cap violated'
 bench_ok || die 'pgbench stopped or logged an error'
 [[ $(sql 'SELECT count(*) FROM payload') == "$rows" && $(sql "SELECT md5(data) FROM payload WHERE id=1") == "$sentinel" ]] || die 'Integrity failed at cap'
 [[ $(kn get pod pg -o jsonpath='{.metadata.uid}') == "$uid" && $(kn get pod pg -o jsonpath='{.status.containerStatuses[0].restartCount}') == 0 ]] || die 'Pod continuity failed at cap'
-echo "PASS: cap held at ${max}Gi with $capmetric% measured usage; $stages scale event(s); no pod restart"
+echo "PASS: cap held at ${max}Gi with $capmetric% measured usage and $post_cap_metric% after cooldown; $stages scale event(s); no pod restart"
 kn exec pg -- tail -n 8 /tmp/pgbench.log
