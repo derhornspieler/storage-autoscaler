@@ -21,13 +21,14 @@ Choose an isolated cluster and an approved, expandable CSI StorageClass. Use exp
 
 ```bash
 git checkout RELEASE_COMMIT_OR_TAG
+# Run in a disposable checkout; requires standalone kustomize.
+kustomize edit set image ghcr.io/derhornspieler/storage-autoscaler=ghcr.io/derhornspieler/storage-autoscaler@sha256:RELEASE_DIGEST
 kubectl --context TEST_CONTEXT apply -k .
-kubectl --context TEST_CONTEXT -n storage-autoscaler set image deployment/storage-autoscaler manager=ghcr.io/derhornspieler/storage-autoscaler@sha256:RELEASE_DIGEST
 kubectl --context TEST_CONTEXT -n storage-autoscaler rollout status deployment/storage-autoscaler --timeout=5m
 kubectl --context TEST_CONTEXT -n storage-autoscaler get pod -l app.kubernetes.io/name=storage-autoscaler -o custom-columns=NAME:.metadata.name,IMAGE:.status.containerStatuses[*].imageID
 ```
 
-Replace all placeholders with approved values. The initial manifest references `latest`; to avoid any rolling tag pull, pin the image in the rendered manifest or in a Kustomize overlay **before** the first apply. In GitOps, record the matching commit and digest in desired state so the reconciler does not restore the mutable tag. Inspect the actual pod image ID; a platform-specific child digest can differ from a multi-architecture manifest digest.
+Replace all placeholders with approved values. The source manifest references `latest`; the preceding Kustomize edit pins the rendered image before the first apply. Alternatively, place the same image override in a Kustomize overlay. In GitOps, record the matching commit and digest in desired state so the reconciler does not restore the mutable tag. Inspect the actual pod image ID; a platform-specific child digest can differ from a multi-architecture manifest digest.
 
 ## Upgrade
 
