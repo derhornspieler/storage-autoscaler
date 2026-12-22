@@ -32,6 +32,19 @@ jobs:
           bash -n tests/e2e/csi-pgbench.sh
           SOAK_SECONDS=1800 bash tests/e2e/csi-pgbench.sh --validate-config ctx class http://prom.monitoring.svc
           if SOAK_SECONDS=3601 bash tests/e2e/csi-pgbench.sh --validate-config ctx class http://prom.monitoring.svc; then exit 1; fi
+      - name: Validate live recovery preconditions without cloud access
+        run: |
+          set -euo pipefail
+          bash -n tests/e2e/live-recovery.sh
+          export LIVE_RECOVERY=1
+          check=(bash tests/e2e/csi-pgbench.sh --validate-config ctx class http://prom.monitoring.svc)
+          if "${check[@]}"; then exit 1; fi
+          export BASELINE="ghcr.io/derhornspieler/storage-autoscaler@sha256:$(printf '%064d' 1)"
+          export CANDIDATE="$BASELINE"
+          if "${check[@]}"; then exit 1; fi
+          export CANDIDATE="ghcr.io/derhornspieler/storage-autoscaler@sha256:$(printf '%064d' 2)"
+          if INITIAL_GI=3 "${check[@]}"; then exit 1; fi
+          "${check[@]}"
       - name: Evaluate freshness with Prometheus
         run: |
           docker run --rm --entrypoint /bin/promtool -v "$PWD/tests/e2e:/fixtures:ro" \

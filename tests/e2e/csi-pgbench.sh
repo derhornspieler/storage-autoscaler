@@ -15,7 +15,7 @@ recovery=${LIVE_RECOVERY:-0}
 [[ $recovery == 0 || $recovery == 1 ]] || die 'Invalid recovery mode'
 if [[ $recovery == 1 ]]; then
   for img in "${BASELINE:-}" "${CANDIDATE:-}"; do
-    [[ $img =~ ^ghcr.io/derhornspieler/storage-autoscaler@sha256:[a-f0-9]{64}$ ]] || die 'Pin both operator images'
+    [[ $img =~ ^ghcr[.]io/derhornspieler/storage-autoscaler@sha256:[a-f0-9]{64}$ ]] || die 'Pin both operator images'
   done
   [[ $BASELINE != "$CANDIDATE" && ${INITIAL_GI:-2} == 2 ]] || die 'Expected distinct builds and 2Gi'
   original_class=$class
